@@ -1,4 +1,6 @@
+import argparse
 import asyncio
+import hashlib
 import json
 import subprocess
 from pathlib import Path
@@ -7,6 +9,17 @@ import edge_tts
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "public" / "audio"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
+MANIFEST_PATH = ROOT / "scripts" / ".voice_manifest.json"
+
+# 鸡蛋 6 条 VoxCPM2 48kHz 样音保护列表，默认永不被 Edge-TTS 覆盖
+PROTECTED_KEYS = {
+    "item_intro_toddler_egg",
+    "item_intro_explorer_egg",
+    "item_intro_scientist_egg",
+    "lang_en_egg_item",
+    "lang_yue_egg_item",
+    "lang_teochew_egg_item",
+}
 
 # 普通话三档分龄卡通声线 + 英语卡通童声(Ana) + 粤语亲切自然女声(晓佳)
 VOICE_PRESETS = {
@@ -27,7 +40,7 @@ const ages = ['toddler', 'explorer', 'scientist'];
 // 第一步：所有物品的普通话「先教物品名称」开场语音（item_intro_{age}_{itemId}）
 for (const [itemId, intro] of Object.entries(ZH_ITEM_INTROS)) {
   for (const age of ages) {
-    clips.push({ key: `item_intro_${age}_${itemId}`, preset: age, text: intro.introByAge[age] });
+    clips.push({ itemId, key: `item_intro_${age}_${itemId}`, preset: age, text: intro.introByAge[age] });
   }
 }
 
@@ -35,21 +48,21 @@ for (const item of ALL_DAILY_ITEMS) {
   const prefix = item.id === 'egg' ? '' : `${item.id}_`;
   for (const st of item.stages) {
     for (const age of ages) {
-      clips.push({ key: `${prefix}stage_${age}_${st.id}`, preset: age, text: st.instruction[age].narration });
+      clips.push({ itemId: item.id, key: `${prefix}stage_${age}_${st.id}`, preset: age, text: st.instruction[age].narration });
     }
   }
   for (const part of item.parts) {
     for (const age of ages) {
-      clips.push({ key: `${prefix}part_${age}_${part.id}`, preset: age, text: part.content[age].narration });
+      clips.push({ itemId: item.id, key: `${prefix}part_${age}_${part.id}`, preset: age, text: part.content[age].narration });
     }
   }
   for (const age of ages) {
     const n = item.nutrition[age];
-    clips.push({ key: `${prefix}nutrition_${age}`, preset: age, text: `${n.headline}。${n.dailyTip}` });
+    clips.push({ itemId: item.id, key: `${prefix}nutrition_${age}`, preset: age, text: `${n.headline}。${n.dailyTip}` });
   }
   for (const age of ages) {
     item.quizzes[age].forEach((q, idx) => {
-      clips.push({ key: `${prefix}quiz_${age}_${idx}`, preset: age, text: q.explanation });
+      clips.push({ itemId: item.id, key: `${prefix}quiz_${age}_${idx}`, preset: age, text: q.explanation });
     });
   }
 }
@@ -58,6 +71,7 @@ for (const item of ALL_DAILY_ITEMS) {
 for (const [itemId, lex] of Object.entries(MULTILINGUAL_LEXICON)) {
   for (const lang of ['en', 'yue']) {
     clips.push({
+      itemId,
       key: `lang_${lang}_${itemId}_item`,
       preset: lang,
       text: `${lex.item[lang].word}. ${lex.item[lang].sentence}`,
@@ -65,6 +79,7 @@ for (const [itemId, lex] of Object.entries(MULTILINGUAL_LEXICON)) {
     for (const [partId, byLang] of Object.entries(lex.parts)) {
       const entry = byLang[lang];
       clips.push({
+        itemId,
         key: `lang_${lang}_${itemId}_part_${partId}`,
         preset: lang,
         text: `${entry.word}. ${entry.sentence}`,
@@ -77,10 +92,12 @@ process.stdout.write(JSON.stringify(clips));
 """
 
 
+def text_digest(preset: str, text: str) -> str:
+    return hashlib.sha1(f"{preset}::{text}".encode("utf-8")).hexdigest()[:16]
+
+
 async def synthesize_one(sem: asyncio.Semaphore, clip: dict) -> bool:
     out_path = OUT_DIR / f"{clip['key']}.mp3"
-    if out_path.exists() and out_path.stat().st_size > 500:
-        return False
     preset = VOICE_PRESETS[clip["preset"]]
     async with sem:
         for attempt in range(4):
@@ -102,6 +119,22 @@ async def synthesize_one(sem: asyncio.Semaphore, clip: dict) -> bool:
 
 
 async def main() -> None:
+    parser = argparse.ArgumentParser(description="批量/增量合成普通话分龄、English 与粤语神经语音 MP3")
+    parser.add_argument("--refresh-items", nargs="*", default=[], help="强制重新合成指定 itemId 列表的全部语音")
+    parser.add_argument("--refresh-prefix", nargs="*", default=[], help="强制重新合成匹配前缀的语音 key")
+    parser.add_argument("--concurrency", type=int, default=12, help="并发合成数（默认 12）")
+    args = parser.parse_args()
+
+    refresh_items = set(args.refresh_items)
+    refresh_prefixes = tuple(args.refresh_prefix)
+
+    manifest: dict[str, str] = {}
+    if MANIFEST_PATH.exists():
+        try:
+            manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            manifest = {}
+
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", EXTRACT_NODE_CODE],
         cwd=str(ROOT),
@@ -110,14 +143,47 @@ async def main() -> None:
         check=True,
     )
     clips = json.loads(proc.stdout)
-    todo = [c for c in clips if not ((OUT_DIR / f"{c['key']}.mp3").exists() and (OUT_DIR / f"{c['key']}.mp3").stat().st_size > 500)]
-    print(f"Total clips: {len(clips)}, already cached: {len(clips) - len(todo)}, generating: {len(todo)}...")
 
-    sem = asyncio.Semaphore(10)
-    results = await asyncio.gather(*(synthesize_one(sem, c) for c in todo))
-    generated = sum(1 for r in results if r)
+    todo = []
+    for c in clips:
+        key = c["key"]
+        out_path = OUT_DIR / f"{key}.mp3"
+        digest = text_digest(c["preset"], c["text"])
+        exists = out_path.exists() and out_path.stat().st_size > 500
+
+        if key in PROTECTED_KEYS and exists:
+            manifest[key] = digest
+            continue
+
+        need_refresh = (
+            not exists
+            or c["itemId"] in refresh_items
+            or (refresh_prefixes and key.startswith(refresh_prefixes))
+            or (key in manifest and manifest[key] != digest)
+        )
+        if need_refresh:
+            todo.append((c, digest))
+        else:
+            manifest[key] = digest
+
+    print(f"Total clips: {len(clips)}, cached: {len(clips) - len(todo)}, synthesizing: {len(todo)}...", flush=True)
+
+    sem = asyncio.Semaphore(args.concurrency)
+    batch_size = 60
+    generated = 0
+    for start in range(0, len(todo), batch_size):
+        chunk = todo[start : start + batch_size]
+        results = await asyncio.gather(*(synthesize_one(sem, c) for c, _ in chunk))
+        for (c, digest), ok in zip(chunk, results):
+            if ok:
+                generated += 1
+                manifest[c["key"]] = digest
+        MANIFEST_PATH.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"  progress: {min(start + batch_size, len(todo))}/{len(todo)} synthesized", flush=True)
+
+    MANIFEST_PATH.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     total_mb = sum(p.stat().st_size for p in OUT_DIR.glob("*.mp3")) / (1024 * 1024)
-    print(f"Done! Newly generated: {generated}, total archive: {len(clips)} clips ({total_mb:.2f} MB).")
+    print(f"Done! Synthesized: {generated}, total clips defined: {len(clips)} ({total_mb:.2f} MB in public/audio).", flush=True)
 
 
 if __name__ == "__main__":

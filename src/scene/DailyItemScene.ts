@@ -1,9 +1,6 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { ItemId } from '../data/itemsCatalog';
-export type ProceduralItemId = 'orange' | 'walnut' | 'apple' | 'tooth';
+export type ProceduralItemId = 'orange' | 'walnut' | 'tooth';
 import {
-  createAppleTextures,
   createOrangeTextures,
   createToothAndStandTextures,
   createWalnutTextures,
@@ -18,7 +15,7 @@ export interface GenericHotspot {
 }
 
 export interface GenericSceneState {
-  itemId: ItemId;
+  itemId: string;
   stageIndex: number;
   selectedPart: string;
   xrayMode: boolean;
@@ -65,13 +62,6 @@ const ITEM_PART_CAMERAS: Record<string, Record<string, { pos: THREE.Vector3; tar
     septum: { pos: new THREE.Vector3(0.5, 1.1, 3.1), target: new THREE.Vector3(0, 0.1, 0) },
     skin: { pos: new THREE.Vector3(-1.8, 0.9, 3.2), target: new THREE.Vector3(-0.2, 0, 0) },
     kernel: { pos: new THREE.Vector3(0.35, 0.95, 3.2), target: new THREE.Vector3(0, 0, 0) },
-  },
-  apple: {
-    skin: { pos: new THREE.Vector3(2.8, 1.0, 4.1), target: new THREE.Vector3(0, 0, 0) },
-    stem: { pos: new THREE.Vector3(0.9, 2.9, 2.7), target: new THREE.Vector3(0, 0.9, 0) },
-    flesh: { pos: new THREE.Vector3(1.6, 1.85, 3.35), target: new THREE.Vector3(0, 0.05, 0) },
-    core: { pos: new THREE.Vector3(0.15, 2.55, 2.35), target: new THREE.Vector3(0, -0.05, 0) },
-    seed: { pos: new THREE.Vector3(0.2, 2.1, 1.95), target: new THREE.Vector3(0.12, -0.02, 0.15) },
   },
   tooth: {
     enamel: { pos: new THREE.Vector3(2.4, 1.6, 3.6), target: new THREE.Vector3(0, 0.58, 0) },
@@ -289,13 +279,6 @@ export class DailyItemScene {
   private walnutSeptum?: THREE.Mesh;
   private walnutKernelGroup?: THREE.Group;
 
-  // 苹果专属引用
-  private applePeelRibbon?: THREE.Mesh;
-  private appleTopHalf?: THREE.Group;
-  private appleBottomHalf?: THREE.Group;
-  private appleWholeSkinMesh?: THREE.Mesh;
-  private appleScanGroup?: THREE.Group;
-
   // 牙齿专属引用
   private toothPlaques: PlaqueSpot[] = [];
   private toothFrontCrown?: THREE.Group;
@@ -321,8 +304,7 @@ export class DailyItemScene {
     this.itemId = itemId;
     this.callbacks = callbacks;
 
-    const firstPart =
-      itemId === 'orange' ? 'peel' : itemId === 'walnut' ? 'huskShell' : itemId === 'apple' ? 'skin' : 'enamel';
+    const firstPart = itemId === 'orange' ? 'peel' : itemId === 'walnut' ? 'huskShell' : 'enamel';
 
     this.state = {
       itemId,
@@ -341,7 +323,6 @@ export class DailyItemScene {
 
     if (itemId === 'orange') this.buildOrange();
     else if (itemId === 'walnut') this.buildWalnut();
-    else if (itemId === 'apple') this.buildApple();
     else this.buildTooth(createToothAndStandTextures().enamelNormal);
 
     this.bindPointerEvents();
@@ -352,7 +333,7 @@ export class DailyItemScene {
     this.active = active;
     this.root.visible = active;
     if (active) {
-      const standY = this.itemId === 'orange' ? -0.96 : this.itemId === 'apple' ? -1.04 : -1.24;
+      const standY = this.itemId === 'orange' ? -0.96 : -1.24;
       this.runtime.setStandHeight(standY);
       this.runtime.setActiveTick((dt) => this.tick(dt));
       this.runtime.snapCameraDefault();
@@ -709,191 +690,7 @@ export class DailyItemScene {
   }
 
   // =========================================================================
-  // 3. 重塑级高拟真 3D 红富士苹果（红黄条纹果点果皮 + 螺旋削皮带 + 横切五角星果心 + 5 颗立体苹果籽）
-  // =========================================================================
-  private buildApple(): void {
-    const tex = createAppleTextures();
-
-    const buildAppleLatheHalf = (isTop: boolean, scale = 1.0): THREE.BufferGeometry => {
-      const pts: THREE.Vector2[] = [];
-      const steps = 28;
-      for (let i = 0; i <= steps; i++) {
-        const f = i / steps;
-        const t = isTop ? f : -f;
-        const absT = Math.abs(t);
-        const r = Math.sin(Math.acos(Math.min(1, absT * 0.96))) * (1.16 + (isTop ? 0.07 : -0.08) * absT) * scale;
-        const dimple = Math.pow(absT, 5) * (isTop ? 0.38 : 0.26);
-        const y = (t * 1.06 + (isTop ? -dimple : dimple)) * scale;
-        pts.push(new THREE.Vector2(Math.max(0.002, r), y));
-      }
-      if (!isTop) pts.reverse();
-      const geo = new THREE.LatheGeometry(pts, 56);
-      geo.computeVertexNormals();
-      return geo;
-    };
-
-    const skinMat = new THREE.MeshPhysicalMaterial({
-      map: tex.skinAlbedo,
-      normalMap: tex.skinNormal,
-      normalScale: new THREE.Vector2(0.45, 0.45),
-      roughness: 0.22,
-      clearcoat: 0.82,
-      clearcoatRoughness: 0.14,
-      transparent: true,
-      opacity: 1,
-    });
-    const fleshOuterMat = new THREE.MeshPhysicalMaterial({
-      color: 0xfdf8e2,
-      roughness: 0.34,
-      clearcoat: 0.42,
-      clearcoatRoughness: 0.26,
-      transparent: true,
-      opacity: 1,
-    });
-    const cutMat = new THREE.MeshPhysicalMaterial({
-      map: tex.cutAlbedo,
-      roughness: 0.24,
-      clearcoat: 0.62,
-      clearcoatRoughness: 0.18,
-      side: THREE.DoubleSide,
-    });
-    this.xrayOuterMaterials.push(skinMat, fleshOuterMat);
-
-    this.appleTopHalf = new THREE.Group();
-    const topBody = new THREE.Mesh(buildAppleLatheHalf(true, 0.97), fleshOuterMat);
-    topBody.castShadow = true;
-    topBody.userData = { partId: 'flesh' };
-    const topCut = new THREE.Mesh(new THREE.CircleGeometry(1.125, 56), cutMat);
-    topCut.rotation.x = Math.PI / 2;
-    topCut.position.y = 0.004;
-    topCut.userData = { partId: 'flesh' };
-
-    const stemCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, 0.66, 0),
-      new THREE.Vector3(0.04, 0.96, 0.02),
-      new THREE.Vector3(0.16, 1.22, 0.08),
-    ]);
-    const stemMesh = new THREE.Mesh(
-      new THREE.TubeGeometry(stemCurve, 16, 0.042, 10, false),
-      new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 })
-    );
-    stemMesh.castShadow = true;
-    stemMesh.userData = { partId: 'stem' };
-
-    this.appleTopHalf.add(topBody, topCut, stemMesh);
-    this.interactiveMeshes.push(topBody, topCut, stemMesh);
-    this.root.add(this.appleTopHalf);
-
-    this.appleBottomHalf = new THREE.Group();
-    const botBody = new THREE.Mesh(buildAppleLatheHalf(false, 0.97), fleshOuterMat);
-    botBody.castShadow = true;
-    botBody.receiveShadow = true;
-    botBody.userData = { partId: 'flesh' };
-
-    const botCut = new THREE.Mesh(new THREE.CircleGeometry(1.125, 56), cutMat);
-    botCut.rotation.x = -Math.PI / 2;
-    botCut.position.y = -0.004;
-    botCut.userData = { partId: 'core' };
-
-    const seedMat = new THREE.MeshPhysicalMaterial({ color: 0x451a03, roughness: 0.16, clearcoat: 0.94, clearcoatRoughness: 0.08 });
-    const seedGeo = new THREE.SphereGeometry(0.068, 14, 12);
-    seedGeo.scale(0.62, 1.38, 0.5);
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
-      const seed = new THREE.Mesh(seedGeo, seedMat);
-      seed.position.set(Math.cos(a) * 0.21, 0.018, Math.sin(a) * 0.21);
-      seed.rotation.set(Math.PI / 2, 0, -a - Math.PI / 2);
-      seed.userData = { partId: 'seed' };
-      this.appleBottomHalf.add(seed);
-      this.interactiveMeshes.push(seed);
-    }
-
-    const calyxMat = new THREE.MeshStandardMaterial({ color: 0x4a3219, roughness: 0.95 });
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      const c = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.1, 4), calyxMat);
-      c.position.set(Math.cos(a) * 0.06, -0.84, Math.sin(a) * 0.06);
-      c.rotation.x = Math.PI;
-      c.userData = { partId: 'stem' };
-      this.appleBottomHalf.add(c);
-    }
-
-    this.appleBottomHalf.add(botBody, botCut);
-    this.interactiveMeshes.push(botBody, botCut);
-    this.root.add(this.appleBottomHalf);
-
-    const fullPts: THREE.Vector2[] = [];
-    for (let i = 0; i <= 52; i++) {
-      const t = -1 + (2 * i) / 52;
-      const absT = Math.abs(t);
-      const isTop = t >= 0;
-      const r = Math.sin(Math.acos(Math.min(1, absT * 0.96))) * (1.175 + (isTop ? 0.07 : -0.08) * absT);
-      const dimple = Math.pow(absT, 5) * (isTop ? 0.37 : 0.25);
-      const y = t * 1.075 + (isTop ? -dimple : dimple);
-      fullPts.push(new THREE.Vector2(Math.max(0.002, r), y));
-    }
-    const latheSkin = new THREE.LatheGeometry(fullPts, 56);
-    latheSkin.computeVertexNormals();
-    this.appleWholeSkinMesh = new THREE.Mesh(latheSkin, skinMat);
-    this.appleWholeSkinMesh.castShadow = true;
-    this.appleWholeSkinMesh.userData = { partId: 'skin' };
-    this.interactiveMeshes.push(this.appleWholeSkinMesh);
-    this.root.add(this.appleWholeSkinMesh);
-
-    // 异步加载 Poly Haven CC0 棚拍照片扫描真实苹果，加载完成后无缝替换 Stage 0 完整苹果外貌
-    const loader = new GLTFLoader();
-    loader.load('/models/food_apple_01/food_apple_01_1k.gltf', (gltf) => {
-      if (this.disposed) return;
-      const model = gltf.scene;
-      const box = new THREE.Box3().setFromObject(model);
-      const size = box.getSize(new THREE.Vector3());
-      const center = box.getCenter(new THREE.Vector3());
-      const maxDim = Math.max(size.x, size.y, size.z) || 1;
-      const targetScale = 2.38 / maxDim;
-      model.scale.setScalar(targetScale);
-      model.position.set(-center.x * targetScale, -center.y * targetScale + 0.04, -center.z * targetScale);
-      model.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh) {
-          const m = obj as THREE.Mesh;
-          m.castShadow = true;
-          m.receiveShadow = true;
-          m.userData = { partId: 'skin' };
-          this.interactiveMeshes.push(m);
-        }
-      });
-      this.appleScanGroup = new THREE.Group();
-      this.appleScanGroup.add(model);
-      this.appleScanGroup.visible = this.state.stageIndex === 0 && !this.state.xrayMode;
-      this.root.add(this.appleScanGroup);
-      if (this.appleWholeSkinMesh && this.appleScanGroup.visible) {
-        this.appleWholeSkinMesh.visible = false;
-      }
-    });
-
-    const ribbonPts: THREE.Vector3[] = [];
-    for (let i = 0; i <= 64; i++) {
-      const f = i / 64;
-      const ang = f * Math.PI * 6;
-      const y = 0.7 - f * 1.45;
-      const r = Math.sqrt(Math.max(0.15, 1 - y * y * 0.85)) * 1.25;
-      ribbonPts.push(new THREE.Vector3(Math.cos(ang) * r, y, Math.sin(ang) * r));
-    }
-    this.applePeelRibbon = new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ribbonPts), 72, 0.052, 8, false),
-      new THREE.MeshPhysicalMaterial({ color: 0xc92a2a, roughness: 0.28, clearcoat: 0.72, transparent: true, opacity: 0 })
-    );
-    this.applePeelRibbon.visible = false;
-    this.root.add(this.applePeelRibbon);
-
-    this.partAnchors.set('skin', new THREE.Vector3(1.16, 0.25, 0.25));
-    this.partAnchors.set('stem', new THREE.Vector3(0.12, 1.13, 0.06));
-    this.partAnchors.set('flesh', new THREE.Vector3(0.76, 0.14, 0.65));
-    this.partAnchors.set('core', new THREE.Vector3(0.0, 0.05, 0.0));
-    this.partAnchors.set('seed', new THREE.Vector3(0.22, 0.06, 0.18));
-  }
-
-  // =========================================================================
-  // 4. 重塑级高拟真 3D 磨牙（自然波浪贴合牙龈袖口 + 四尖咬合窝沟 + 可刷菌斑 + 三层解剖纵切面）
+  // 3. 重塑级高拟真 3D 磨牙（自然波浪贴合牙龈袖口 + 四尖咬合窝沟 + 可刷菌斑 + 三层解剖纵切面）
   // =========================================================================
   private buildTooth(enamelNormal: THREE.Texture): void {
     const enamelMat = new THREE.MeshPhysicalMaterial({
@@ -1279,23 +1076,6 @@ export class DailyItemScene {
         this.callbacks.onActionSound(idx === 1 ? 'crack' : idx === 4 ? 'celebrate' : 'split');
         this.callbacks.onStageReached(idx);
       }
-    } else if (this.itemId === 'apple') {
-      this.state.isSplitOpen = idx >= 2;
-      if (this.applePeelRibbon) this.applePeelRibbon.visible = idx === 1;
-      if (idx === 0) this.state.selectedPart = 'skin';
-      if (idx === 1) this.state.selectedPart = 'flesh';
-      if (idx === 2 || idx === 3) {
-        this.state.selectedPart = 'core';
-        this.focusPart('core', false);
-      }
-      if (idx === 4) {
-        this.state.selectedPart = 'seed';
-        this.focusPart('seed', false);
-      }
-      if (playAudio) {
-        this.callbacks.onActionSound(idx === 1 ? 'membrane' : idx === 4 ? 'celebrate' : 'split');
-        this.callbacks.onStageReached(idx);
-      }
     } else if (this.itemId === 'tooth') {
       if (idx === 0) {
         this.toothPlaques.forEach((p) => {
@@ -1561,34 +1341,6 @@ export class DailyItemScene {
         this.walnutSeptum.position.y = this.animStage3 * 1.45;
         (this.walnutSeptum.material as THREE.MeshStandardMaterial).opacity = Math.max(0, 1 - this.animStage3 * 1.1);
         this.walnutSeptum.visible = this.animStage3 < 0.95;
-      }
-    }
-
-    if (this.itemId === 'apple') {
-      const targetPeel = this.state.stageIndex >= 1 ? 1 : 0;
-      this.animStage1 += (targetPeel - this.animStage1) * Math.min(1, dt * 5.2);
-      const useScan = Boolean(this.appleScanGroup) && this.state.stageIndex === 0 && !this.state.xrayMode;
-      if (this.appleScanGroup) {
-        this.appleScanGroup.visible = useScan;
-      }
-      if (this.appleWholeSkinMesh) {
-        const mat = this.appleWholeSkinMesh.material as THREE.MeshPhysicalMaterial;
-        mat.opacity = this.state.xrayMode ? 0.24 : Math.max(0, 1 - this.animStage1 * 1.05);
-        this.appleWholeSkinMesh.visible = !useScan && (this.animStage1 < 0.96 || this.state.xrayMode);
-      }
-      if (this.applePeelRibbon && this.applePeelRibbon.visible) {
-        this.applePeelRibbon.rotation.y += dt * 1.8;
-        this.applePeelRibbon.position.y = -this.animStage1 * 0.6;
-        (this.applePeelRibbon.material as THREE.MeshPhysicalMaterial).opacity = Math.sin(
-          Math.min(1, this.animStage1) * Math.PI
-        );
-      }
-
-      const targetSlice = this.state.stageIndex >= 2 && this.state.isSplitOpen ? 1 : 0;
-      this.animStage2 += (targetSlice - this.animStage2) * Math.min(1, dt * 6);
-      if (this.appleTopHalf) {
-        this.appleTopHalf.position.set(0, this.animStage2 * 0.78, -this.animStage2 * 0.48);
-        this.appleTopHalf.rotation.x = -this.animStage2 * 0.76;
       }
     }
 

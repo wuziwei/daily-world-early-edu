@@ -1,7 +1,6 @@
-import type { ItemId } from './itemsCatalog.ts';
+import type { ItemIntroSpec, ItemMultilingualLexicon, LanguageId, WordTranslation } from './types.ts';
 import { REAL_SCAN_LEXICON, REAL_SCAN_ZH_INTROS } from './realScanItems.ts';
-
-export type LanguageId = 'zh' | 'en' | 'yue' | 'teochew';
+export type { LanguageId, WordTranslation };
 
 export interface LanguageProfile {
   id: LanguageId;
@@ -10,12 +9,6 @@ export interface LanguageProfile {
   description: string;
   supportsAutoNeuralTTS: boolean;
   supportsParentRecord?: boolean;
-}
-
-export interface WordTranslation {
-  word: string;
-  phonetic: string;
-  sentence: string;
 }
 
 export const LANGUAGES: LanguageProfile[] = [
@@ -37,7 +30,7 @@ export const LANGUAGES: LanguageProfile[] = [
     id: 'yue',
     label: '粤语（广东话）',
     shortLabel: '粤语',
-    description: '地道自然粤语早教女声（晓曼）讲解',
+    description: '地道自然粤语早教女声（晓佳）讲解',
     supportsAutoNeuralTTS: true,
   },
   {
@@ -50,16 +43,8 @@ export const LANGUAGES: LanguageProfile[] = [
   },
 ];
 
-/** 10 大日常实物的普通话规范名称、带声调拼音与分龄初识开场句（确保先认名、再看构成） */
-export const ZH_ITEM_INTROS: Record<
-  ItemId,
-  {
-    word: string;
-    phonetic: string;
-    lookAndFeel: string;
-    introByAge: Record<'toddler' | 'explorer' | 'scientist', string>;
-  }
-> = {
+/** 全部日常实物的普通话规范名称、带声调拼音与分龄初识开场句（确保先认名、再看构成） */
+export const ZH_ITEM_INTROS: Record<string, ItemIntroSpec> = {
   egg: {
     word: '鸡蛋',
     phonetic: 'jī dàn',
@@ -110,22 +95,11 @@ export const ZH_ITEM_INTROS: Record<
       scientist: '牙齿，人体最坚硬的咀嚼器官。先认识磨牙外观与咬合面窝沟，再通过洁牙与纵切解剖掌握牙体三层结构。',
     },
   },
-  ...(REAL_SCAN_ZH_INTROS as Record<Exclude<ItemId, 'egg' | 'apple' | 'orange' | 'walnut' | 'tooth'>, {
-    word: string;
-    phonetic: string;
-    lookAndFeel: string;
-    introByAge: Record<'toddler' | 'explorer' | 'scientist', string>;
-  }>),
+  ...REAL_SCAN_ZH_INTROS,
 };
 
-/** 五大日常实物 × 各解剖部位的多语言词汇与亲子跟读句（英语 / 粤语 / 潮汕话） */
-export const MULTILINGUAL_LEXICON: Record<
-  ItemId,
-  {
-    item: Record<Exclude<LanguageId, 'zh'>, WordTranslation>;
-    parts: Record<string, Record<Exclude<LanguageId, 'zh'>, WordTranslation>>;
-  }
-> = {
+/** 全部日常实物 × 各解剖部位的多语言词汇与亲子跟读句（英语 / 粤语 / 潮汕话） */
+export const MULTILINGUAL_LEXICON: Record<string, ItemMultilingualLexicon> = {
   egg: {
     item: {
       en: {

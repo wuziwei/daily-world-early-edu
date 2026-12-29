@@ -1494,6 +1494,54 @@ body.is-immersive .stage-top-bar {
   }
 }
 
+/* 3D 实拍模型异步加载轻提示胶囊 */
+.stage-loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-glass);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(20, 32, 44, 0.12);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.stage-loading.is-error {
+  color: var(--danger);
+  border-color: rgba(180, 35, 24, 0.25);
+  background-color: var(--danger-soft);
+}
+
+.stage-loading.is-error .stage-loading-spinner {
+  display: none;
+}
+
+.stage-loading-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2.5px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: stage-spin 0.8s linear infinite;
+}
+
+@keyframes stage-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -9,6 +9,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="theme-color" content="#edf3f8" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>日常万物 · 3D 拟真多语言日常生活早教系统</title>
   </head>
   <body>
@@ -27,15 +28,15 @@
               class="search-input"
               type="text"
               value="鸡蛋"
-              placeholder="输入日常物品：鸡蛋、橘子、核桃、苹果、牙齿..."
+              placeholder="搜索日常万物：鸡蛋、苹果、放大镜、指南针、海螺、足球..."
               list="daily-suggestions"
             />
             <datalist id="daily-suggestions">
               <option value="鸡蛋"></option>
-              <option value="橘子"></option>
-              <option value="核桃"></option>
               <option value="苹果"></option>
-              <option value="牙齿"></option>
+              <option value="放大镜"></option>
+              <option value="指南针"></option>
+              <option value="小黄鸭"></option>
             </datalist>
             <button type="submit" class="search-submit">探索</button>
           </form>
@@ -75,6 +76,12 @@
         <section class="stage-column" aria-label="3D 拟真交互舞台">
           <div class="stage-viewport">
             <div id="canvas-host" class="canvas-host"></div>
+
+            <!-- 3D 实拍模型加载态轻提示 -->
+            <div id="stage-loading" class="stage-loading" role="status" aria-live="polite" hidden>
+              <span class="stage-loading-spinner" aria-hidden="true"></span>
+              <span id="stage-loading-text">正在加载实拍 3D 模型…</span>
+            </div>
 
             <!-- 3D 空间解剖标注浮层 -->
             <div id="hotspots-layer" class="hotspots-layer" aria-hidden="false"></div>

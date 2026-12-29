@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "check": "node scripts/verify_catalog.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },

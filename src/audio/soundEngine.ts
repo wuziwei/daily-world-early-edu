@@ -1,4 +1,5 @@
 import { AGE_PROFILES, AgeGroup } from '../data/eggKnowledge';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
 /**
  * 纯 Web Audio API 物理拟真音效与 Web Speech API 分龄语音引擎
@@ -244,7 +245,7 @@ export class SoundAndSpeechEngine {
         void this.playAudioUrl(customDataUrl, `custom:${clipKey}`, token, text, ageGroup, langCode);
         return;
       }
-      void this.playAudioUrl(`/audio/${clipKey}.mp3`, clipKey, token, text, ageGroup, langCode);
+      void this.playAudioUrl(resolveAssetUrl(`/audio/${clipKey}.mp3`), clipKey, token, text, ageGroup, langCode);
       return;
     }
 

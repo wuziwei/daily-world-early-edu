@@ -11,34 +11,32 @@ import {
   ItemId,
 } from './data/itemsCatalog';
 import { LanguageId, MULTILINGUAL_LEXICON, ZH_ITEM_INTROS } from './data/languages';
+import { getRealScanModelConfig, isRealScanItem } from './data/realScanItems';
 import { DailyItemScene, GenericHotspot, GenericSceneState, ProceduralItemId } from './scene/DailyItemScene';
 import { EggScene, EggSceneState, ProjectedHotspot } from './scene/EggScene';
-import { RealScanItemId, RealScanScene } from './scene/RealScanScene';
+import { RealScanScene } from './scene/RealScanScene';
 import { SharedStageRuntime } from './scene/sharedRuntime';
 import { ShellVariety } from './scene/textures';
 
-const REAL_SCAN_IDS = new Set<string>([
-  'apple',
-  'avocado',
-  'kiwi',
-  'pomegranate',
-  'lemon',
-  'lime',
-  'pear',
-  'lychee',
-  'banana',
-  'onion',
-  'sweet_potato',
-  'ginger',
-  'croissant',
-  'carrot_cake',
-  'strawberry_cake',
-  'tea_set',
-  'pocket_watch',
-  'wooden_bowl',
-  'wrench',
-]);
 const ITEM_OVERVIEW_ID = '__item__';
+
+/** 基于题目唯一 key 生成稳定选项顺序，确保选项不总是第一位且重渲染不抖动 */
+function getShuffledOptionOrder(seedKey: string, length: number): number[] {
+  const indices = Array.from({ length }, (_, i) => i);
+  let hash = 2166136261;
+  for (let i = 0; i < seedKey.length; i++) {
+    hash ^= seedKey.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  for (let i = length - 1; i > 0; i--) {
+    hash ^= hash << 13;
+    hash ^= hash >>> 17;
+    hash ^= hash << 5;
+    const j = (hash >>> 0) % (i + 1);
+    [indices[i], indices[j]] = [indices[j], indices[i]];
+  }
+  return indices;
+}
 
 interface UnifiedViewState {
   stageIndex: number;
@@ -90,10 +88,12 @@ class EarlyEduApp {
   private eggScene: EggScene | null = null;
   private dailySceneCache = new Map<ProceduralItemId, DailyItemScene>();
   private dailyScene: DailyItemScene | null = null;
-  private realScanCache = new Map<RealScanItemId, RealScanScene>();
+  private realScanCache = new Map<string, RealScanScene>();
   private realScanScene: RealScanScene | null = null;
 
   private canvasHost = byId<HTMLDivElement>('canvas-host');
+  private stageLoadingEl = byId<HTMLDivElement>('stage-loading');
+  private stageLoadingTextEl = byId<HTMLSpanElement>('stage-loading-text');
   private hotspotsLayer = byId<HTMLDivElement>('hotspots-layer');
   private hotspotNodes = new Map<string, HTMLButtonElement>();
 
@@ -467,12 +467,29 @@ class EarlyEduApp {
     return scene;
   }
 
-  private ensureRealScanScene(itemId: RealScanItemId): RealScanScene | null {
+  private setStageLoadingState(loading: boolean, errorMessage?: string): void {
+    if (errorMessage) {
+      this.stageLoadingEl.hidden = false;
+      this.stageLoadingEl.classList.add('is-error');
+      this.stageLoadingTextEl.textContent = errorMessage;
+      return;
+    }
+    this.stageLoadingEl.classList.remove('is-error');
+    this.stageLoadingEl.hidden = !loading;
+    if (loading) {
+      this.stageLoadingTextEl.textContent = `正在加载 ${this.getItem().name} 实拍 3D 模型…`;
+    }
+  }
+
+  private ensureRealScanScene(itemId: string): RealScanScene | null {
     if (!this.runtime) return null;
     const cached = this.realScanCache.get(itemId);
     if (cached) return cached;
 
-    const scene = new RealScanScene(this.runtime, itemId, {
+    const modelConfig = getRealScanModelConfig(itemId);
+    if (!modelConfig) return null;
+
+    const scene = new RealScanScene(this.runtime, itemId, modelConfig, {
       onStateChange: (s: GenericSceneState) => {
         const preserveOverview = s.stageIndex === 0 && this.viewState.selectedPart === ITEM_OVERVIEW_ID;
         this.viewState = {
@@ -503,6 +520,7 @@ class EarlyEduApp {
         this.speakPart(partId);
       },
       onHotspotsUpdate: (hs: GenericHotspot[]) => this.updateHotspotsDOM(hs),
+      onLoadingChange: (loading, errorMessage) => this.setStageLoadingState(loading, errorMessage),
     });
     this.realScanCache.set(itemId, scene);
     return scene;
@@ -515,11 +533,12 @@ class EarlyEduApp {
     this.realScanCache.forEach((sc) => sc.setActive(false));
     this.dailyScene = null;
     this.realScanScene = null;
+    this.setStageLoadingState(false);
 
     if (itemId === 'egg') {
       this.ensureEggScene()?.setActive(true);
-    } else if (REAL_SCAN_IDS.has(itemId)) {
-      const target = this.ensureRealScanScene(itemId as RealScanItemId);
+    } else if (isRealScanItem(itemId)) {
+      const target = this.ensureRealScanScene(itemId);
       this.realScanScene = target;
       target?.setActive(true);
     } else {
@@ -1163,7 +1182,7 @@ class EarlyEduApp {
     const profile = AGE_PROFILES[this.ageGroup];
     this.catalogBannerEl.hidden = false;
     this.catalogTitleEl.textContent = `AI 实时生成管线预览：${query}`;
-    this.catalogDescEl.textContent = `「${query}」暂未收录在本地 5 大精品分层模型（鸡蛋、橘子、核桃、苹果、牙齿）中。正式版将自动调用 3D 生成 API 并按「${profile.range} · ${profile.stageName}」实时生成多语言语音讲解。`;
+    this.catalogDescEl.textContent = `「${query}」暂未收录在当前 ${ALL_DAILY_ITEMS.length} 种本地高拟真 3D 实物库中。正式版将自动调用 3D 生成 API 并按「${profile.range} · ${profile.stageName}」实时生成多语言语音讲解。`;
     this.catalogLayersEl.textContent = `实时管线：输入「${query}」→ 生成高拟真 3D PBR 模型 → 自动匹配普通话 / 英语 / 粤语 / 方言词卡。`;
 
     if (window.innerWidth <= 960 && !this.sheetOpen) {
@@ -1177,7 +1196,15 @@ class EarlyEduApp {
     const profile = AGE_PROFILES[this.ageGroup];
     const item = this.getItem();
     this.ageHeadingEl.textContent = `${profile.range} · ${profile.stageName}`;
-    this.ageSubtitleEl.textContent = profile.subtitle;
+    if (item.id === 'egg') {
+      this.ageSubtitleEl.textContent = profile.subtitle;
+    } else if (this.ageGroup === 'toddler') {
+      this.ageSubtitleEl.textContent = `观察真实的${item.name}外观与颜色，跟着四语语音先认名称、再看构造。`;
+    } else if (this.ageGroup === 'explorer') {
+      this.ageSubtitleEl.textContent = `多角度互动观察${item.name}，认识各部位作用、生活常识与四语词汇。`;
+    } else {
+      this.ageSubtitleEl.textContent = `深入解析${item.name}的内部构成、科学原理与中英粤潮术语表达。`;
+    }
 
     for (const part of item.parts) {
       const name = part.content[this.ageGroup].name;
@@ -1232,18 +1259,20 @@ class EarlyEduApp {
       const optsWrap = document.createElement('div');
       optsWrap.className = 'quiz-options';
 
-      quiz.options.forEach((optText, oIdx) => {
+      const order = getShuffledOptionOrder(key, quiz.options.length);
+      order.forEach((origIdx) => {
+        const optText = quiz.options[origIdx];
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'quiz-opt';
         btn.textContent = optText;
         if (chosen !== undefined) {
-          if (oIdx === quiz.correctIndex) btn.classList.add('is-correct');
-          else if (oIdx === chosen) btn.classList.add('is-wrong');
+          if (origIdx === quiz.correctIndex) btn.classList.add('is-correct');
+          else if (origIdx === chosen) btn.classList.add('is-wrong');
         }
         btn.addEventListener('click', () => {
-          this.quizAnswers.set(key, oIdx);
-          if (oIdx === quiz.correctIndex) {
+          this.quizAnswers.set(key, origIdx);
+          if (origIdx === quiz.correctIndex) {
             this.audio.playCelebrate();
             this.audio.speak(quiz.explanation, this.ageGroup, this.getQuizClipKey(qIdx), 'zh-CN');
           } else {
@@ -1286,10 +1315,14 @@ class EarlyEduApp {
     this.stageHintEl.textContent = this.tvMode ? inst.tvHint : inst.hint;
     this.tvHintEl.textContent = inst.tvHint;
 
+    const scanCfg = getRealScanModelConfig(this.currentItemId);
+    const isLastStage = state.stageIndex === item.stages.length - 1;
     if (this.currentItemId === 'egg' && state.stageIndex === 1) {
       this.primaryCtaEl.textContent = `${inst.actionLabel}（还需 ${state.crackLeft} 下）`;
     } else if (state.stageIndex === 4) {
       this.primaryCtaEl.textContent = state.isSplitOpen ? `合上${item.name}` : `展开${item.name}剖面`;
+    } else if (scanCfg && scanCfg.splitAxis !== 'none' && isLastStage) {
+      this.primaryCtaEl.textContent = state.isSplitOpen ? `合上${item.name}` : `再切开${item.name}`;
     } else {
       this.primaryCtaEl.textContent = inst.actionLabel;
     }

@@ -1,294 +1,34 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { CutFaceKind, getHighResCutFacePBR } from './cutFaceTextures';
+import type { ScanModelConfig } from '../data/types';
+import { getHighResCutFacePBR } from './cutFaceTextures';
 import { GenericHotspot, GenericSceneCallbacks, GenericSceneState } from './DailyItemScene';
 import { SharedStageRuntime } from './sharedRuntime';
+import { resolveAssetUrl } from '../utils/assetUrl';
 
-export type RealScanItemId =
-  | 'apple'
-  | 'avocado'
-  | 'kiwi'
-  | 'pomegranate'
-  | 'lemon'
-  | 'lime'
-  | 'pear'
-  | 'lychee'
-  | 'banana'
-  | 'onion'
-  | 'sweet_potato'
-  | 'ginger'
-  | 'croissant'
-  | 'carrot_cake'
-  | 'strawberry_cake'
-  | 'tea_set'
-  | 'pocket_watch'
-  | 'wooden_bowl'
-  | 'wrench';
-
-interface ScanAssetConfig {
-  url: string;
-  targetSize: number;
-  standY: number;
-  splitAxis: 'none' | 'x' | 'y';
-  cutFace?: CutFaceKind;
-  partOrder: [string, string, string];
-  anchors: Record<string, THREE.Vector3>;
+export interface RealScanSceneCallbacks extends GenericSceneCallbacks {
+  onLoadingChange?: (loading: boolean, errorMessage?: string) => void;
 }
 
-const SCAN_CONFIGS: Record<RealScanItemId, ScanAssetConfig> = {
-  apple: {
-    url: '/models/food_apple_01/food_apple_01_1k.gltf',
-    targetSize: 2.38,
-    standY: -1.12,
-    splitAxis: 'y',
-    cutFace: 'apple',
-    partOrder: ['skin', 'flesh', 'core'],
-    anchors: {
-      skin: new THREE.Vector3(0.95, 0.25, 0.25),
-      flesh: new THREE.Vector3(-0.52, 0.05, 0.45),
-      core: new THREE.Vector3(0.0, 0.06, 0.1),
-    },
-  },
-  avocado: {
-    url: '/models/food_avocado_01/food_avocado_01_1k.gltf',
-    targetSize: 2.45,
-    standY: -1.16,
-    splitAxis: 'x',
-    cutFace: 'avocado',
-    partOrder: ['peel', 'flesh', 'pit'],
-    anchors: {
-      peel: new THREE.Vector3(0.86, 0.25, 0.2),
-      flesh: new THREE.Vector3(-0.42, 0.22, 0.35),
-      pit: new THREE.Vector3(0.0, -0.18, 0.42),
-    },
-  },
-  kiwi: {
-    url: '/models/food_kiwi_01/food_kiwi_01_1k.gltf',
-    targetSize: 2.25,
-    standY: -1.04,
-    splitAxis: 'x',
-    cutFace: 'kiwi',
-    partOrder: ['peel', 'flesh', 'seeds'],
-    anchors: {
-      peel: new THREE.Vector3(0.9, 0.2, 0.25),
-      flesh: new THREE.Vector3(-0.38, 0.16, 0.35),
-      seeds: new THREE.Vector3(0.05, 0.0, 0.38),
-    },
-  },
-  pomegranate: {
-    url: '/models/food_pomegranate_01/food_pomegranate_01_1k.gltf',
-    targetSize: 2.35,
-    standY: -1.12,
-    splitAxis: 'x',
-    cutFace: 'pomegranate',
-    partOrder: ['peel', 'flesh', 'arils'],
-    anchors: {
-      peel: new THREE.Vector3(0.95, 0.22, 0.25),
-      flesh: new THREE.Vector3(-0.45, 0.35, 0.32),
-      arils: new THREE.Vector3(0.08, -0.05, 0.45),
-    },
-  },
-  lemon: {
-    url: '/models/lemon/lemon_1k.gltf',
-    targetSize: 2.35,
-    standY: -0.96,
-    splitAxis: 'x',
-    cutFace: 'lemon',
-    partOrder: ['peel', 'flesh', 'seeds'],
-    anchors: {
-      peel: new THREE.Vector3(0.96, 0.18, 0.22),
-      flesh: new THREE.Vector3(-0.38, 0.15, 0.36),
-      seeds: new THREE.Vector3(0.02, 0.0, 0.34),
-    },
-  },
-  lime: {
-    url: '/models/food_lime_01/food_lime_01_1k.gltf',
-    targetSize: 2.2,
-    standY: -0.96,
-    splitAxis: 'x',
-    cutFace: 'lime',
-    partOrder: ['peel', 'flesh', 'seeds'],
-    anchors: {
-      peel: new THREE.Vector3(0.88, 0.2, 0.2),
-      flesh: new THREE.Vector3(-0.36, 0.15, 0.34),
-      seeds: new THREE.Vector3(0.02, 0.0, 0.32),
-    },
-  },
-  pear: {
-    url: '/models/food_pears_asian_01/food_pears_asian_01_1k.gltf',
-    targetSize: 2.45,
-    standY: -1.12,
-    splitAxis: 'x',
-    cutFace: 'pear',
-    partOrder: ['peel', 'flesh', 'core'],
-    anchors: {
-      peel: new THREE.Vector3(0.92, 0.2, 0.22),
-      flesh: new THREE.Vector3(-0.42, 0.16, 0.36),
-      core: new THREE.Vector3(0.02, -0.04, 0.34),
-    },
-  },
-  lychee: {
-    url: '/models/food_lychee_01/food_lychee_01_1k.gltf',
-    targetSize: 2.2,
-    standY: -1.04,
-    splitAxis: 'x',
-    cutFace: 'lychee',
-    partOrder: ['peel', 'flesh', 'pit'],
-    anchors: {
-      peel: new THREE.Vector3(0.88, 0.2, 0.22),
-      flesh: new THREE.Vector3(-0.36, 0.15, 0.34),
-      pit: new THREE.Vector3(0.0, 0.0, 0.32),
-    },
-  },
-  banana: {
-    url: '/models/bananas/bananas_1k.gltf',
-    targetSize: 2.85,
-    standY: -1.02,
-    splitAxis: 'none',
-    partOrder: ['peel', 'flesh', 'seeds'],
-    anchors: {
-      peel: new THREE.Vector3(0.75, 0.35, 0.3),
-      flesh: new THREE.Vector3(-0.3, 0.15, 0.35),
-      seeds: new THREE.Vector3(0.0, -0.25, 0.3),
-    },
-  },
-  onion: {
-    url: '/models/yellow_onion/yellow_onion_1k.gltf',
-    targetSize: 2.38,
-    standY: -1.1,
-    splitAxis: 'y',
-    cutFace: 'onion',
-    partOrder: ['peel', 'rings', 'core'],
-    anchors: {
-      peel: new THREE.Vector3(0.92, 0.22, 0.22),
-      rings: new THREE.Vector3(-0.45, 0.08, 0.42),
-      core: new THREE.Vector3(0.0, 0.06, 0.08),
-    },
-  },
-  sweet_potato: {
-    url: '/models/sweet_potato/sweet_potato_1k.gltf',
-    targetSize: 2.65,
-    standY: -0.92,
-    splitAxis: 'x',
-    cutFace: 'sweet_potato',
-    partOrder: ['peel', 'flesh', 'fiber'],
-    anchors: {
-      peel: new THREE.Vector3(0.95, 0.2, 0.22),
-      flesh: new THREE.Vector3(-0.35, 0.15, 0.32),
-      fiber: new THREE.Vector3(0.0, -0.05, 0.3),
-    },
-  },
-  ginger: {
-    url: '/models/food_ginger_01/food_ginger_01_1k.gltf',
-    targetSize: 2.6,
-    standY: -0.94,
-    splitAxis: 'x',
-    cutFace: 'ginger',
-    partOrder: ['peel', 'flesh', 'oil'],
-    anchors: {
-      peel: new THREE.Vector3(0.9, 0.2, 0.2),
-      flesh: new THREE.Vector3(-0.35, 0.14, 0.3),
-      oil: new THREE.Vector3(0.0, -0.04, 0.28),
-    },
-  },
-  croissant: {
-    url: '/models/croissant/croissant_1k.gltf',
-    targetSize: 2.7,
-    standY: -0.92,
-    splitAxis: 'x',
-    cutFace: 'croissant',
-    partOrder: ['crust', 'layers', 'butter'],
-    anchors: {
-      crust: new THREE.Vector3(0.92, 0.28, 0.22),
-      layers: new THREE.Vector3(-0.35, 0.12, 0.32),
-      butter: new THREE.Vector3(0.0, -0.02, 0.28),
-    },
-  },
-  carrot_cake: {
-    url: '/models/carrot_cake/carrot_cake_1k.gltf',
-    targetSize: 2.45,
-    standY: -0.94,
-    splitAxis: 'none',
-    partOrder: ['frosting', 'sponge', 'carrot'],
-    anchors: {
-      frosting: new THREE.Vector3(0.0, 0.58, 0.22),
-      sponge: new THREE.Vector3(0.7, 0.05, 0.32),
-      carrot: new THREE.Vector3(-0.5, -0.1, 0.32),
-    },
-  },
-  strawberry_cake: {
-    url: '/models/strawberry_chocolate_cake/strawberry_chocolate_cake_1k.gltf',
-    targetSize: 2.45,
-    standY: -0.96,
-    splitAxis: 'none',
-    partOrder: ['berry', 'chocolate', 'cream'],
-    anchors: {
-      berry: new THREE.Vector3(0.0, 0.65, 0.2),
-      chocolate: new THREE.Vector3(0.75, 0.1, 0.3),
-      cream: new THREE.Vector3(-0.55, -0.1, 0.3),
-    },
-  },
-  tea_set: {
-    url: '/models/tea_set_01/tea_set_01_1k.gltf',
-    targetSize: 2.95,
-    standY: -0.92,
-    splitAxis: 'none',
-    partOrder: ['teapot', 'spout', 'teacup'],
-    anchors: {
-      teapot: new THREE.Vector3(0.0, 0.45, 0.2),
-      spout: new THREE.Vector3(0.75, 0.2, 0.25),
-      teacup: new THREE.Vector3(-0.75, -0.1, 0.35),
-    },
-  },
-  pocket_watch: {
-    url: '/models/vintage_pocket_watch/vintage_pocket_watch_1k.gltf',
-    targetSize: 2.45,
-    standY: -1.04,
-    splitAxis: 'none',
-    partOrder: ['dial', 'hands', 'case'],
-    anchors: {
-      dial: new THREE.Vector3(0.0, 0.25, 0.45),
-      hands: new THREE.Vector3(0.25, 0.0, 0.48),
-      case: new THREE.Vector3(-0.85, 0.15, 0.2),
-    },
-  },
-  wooden_bowl: {
-    url: '/models/wooden_bowl_01/wooden_bowl_01_1k.gltf',
-    targetSize: 2.65,
-    standY: -0.92,
-    splitAxis: 'none',
-    partOrder: ['rim', 'grain', 'base'],
-    anchors: {
-      rim: new THREE.Vector3(0.85, 0.35, 0.25),
-      grain: new THREE.Vector3(0.0, 0.05, 0.45),
-      base: new THREE.Vector3(-0.55, -0.35, 0.3),
-    },
-  },
-  wrench: {
-    url: '/models/ratchet_wrench/ratchet_wrench_1k.gltf',
-    targetSize: 2.95,
-    standY: -0.82,
-    splitAxis: 'none',
-    partOrder: ['head', 'handle', 'lever'],
-    anchors: {
-      head: new THREE.Vector3(0.85, 0.2, 0.2),
-      handle: new THREE.Vector3(-0.7, 0.05, 0.2),
-      lever: new THREE.Vector3(0.1, 0.12, 0.2),
-    },
-  },
-};
+interface TrackedMaterial {
+  mat: THREE.MeshStandardMaterial;
+  origTransparent: boolean;
+  origOpacity: number;
+  origDepthWrite: boolean;
+}
 
 /**
- * 100% 棚拍照片扫描级（Poly Haven CC0）真实 3D 模型场景引擎
+ * 数据驱动的 100% 棚拍照片扫描级（Poly Haven CC0）真实 3D 模型场景引擎
  * 关键特性：
- * - 切开后【永久保留】100% 棚拍照片扫描外壳，绝不降级成假球体！
- * - 自动按模型实际 BoundingBox 贴合 512px 高精法线湿润剖面，并支持水平横切（苹果/洋葱）与垂直纵切（牛油果/猕猴桃/石榴/柠檬/雪梨/荔枝/红薯/生姜/牛角包）！
+ * - 完全由 ScanModelConfig 驱动，新增任意 CC0 扫描物品无需修改场景代码；
+ * - 切开后【永久保留】真实棚拍扫描外壳，按实际包围盒贴合 512px 高精湿润剖面；
+ * - 支持自动包围盒展台贴合、初始展示角度、加载态反馈、非透视不透明渲染优化与完整事件清理。
  */
 export class RealScanScene {
   private runtime: SharedStageRuntime;
-  private itemId: RealScanItemId;
-  private config: ScanAssetConfig;
-  private callbacks: GenericSceneCallbacks;
+  private itemId: string;
+  private config: ScanModelConfig;
+  private callbacks: RealScanSceneCallbacks;
   private active = false;
 
   private root: THREE.Group;
@@ -299,18 +39,37 @@ export class RealScanScene {
   private clipPlaneA = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0.002);
   private clipPlaneB = new THREE.Plane(new THREE.Vector3(1, 0, 0), 0.002);
   private loaded = false;
-  private materials: THREE.MeshStandardMaterial[] = [];
+  private loading = true;
+  private loadError: string | null = null;
+  private resolvedStandY: number;
+  private materials: TrackedMaterial[] = [];
+  private anchors: Record<string, THREE.Vector3> = {};
 
   private state: GenericSceneState;
   private splitAnim = 0;
+  private nudgeTime = 0;
+  private nudgeAmp = 0;
   private pointerDown = new THREE.Vector2();
   private disposed = false;
 
-  constructor(runtime: SharedStageRuntime, itemId: RealScanItemId, callbacks: GenericSceneCallbacks) {
+  private onPointerDownBound: (e: PointerEvent) => void;
+  private onPointerUpBound: (e: PointerEvent) => void;
+
+  constructor(
+    runtime: SharedStageRuntime,
+    itemId: string,
+    config: ScanModelConfig,
+    callbacks: RealScanSceneCallbacks
+  ) {
     this.runtime = runtime;
     this.itemId = itemId;
-    this.config = SCAN_CONFIGS[itemId];
+    this.config = config;
     this.callbacks = callbacks;
+    this.resolvedStandY = config.standY ?? -1.0;
+
+    for (const [partId, vec] of Object.entries(config.anchors)) {
+      this.anchors[partId] = new THREE.Vector3(vec[0], vec[1], vec[2]);
+    }
 
     this.state = {
       itemId,
@@ -332,6 +91,17 @@ export class RealScanScene {
     this.root.add(this.halfA, this.halfB, this.coreGroup);
     this.runtime.scene.add(this.root);
 
+    this.onPointerDownBound = (e: PointerEvent) => {
+      if (!this.active) return;
+      this.pointerDown.set(e.clientX, e.clientY);
+    };
+    this.onPointerUpBound = (e: PointerEvent) => {
+      if (!this.active || !this.loaded) return;
+      const threshold = e.pointerType === 'touch' ? 18 : 7;
+      if (Math.hypot(e.clientX - this.pointerDown.x, e.clientY - this.pointerDown.y) > threshold) return;
+      this.performPrimaryAction();
+    };
+
     this.loadPhotogrammetryAsset();
     this.bindPointerEvents();
   }
@@ -352,7 +122,7 @@ export class RealScanScene {
     });
 
     if (this.config.splitAxis === 'y') {
-      // 水平横切（苹果 / 洋葱）：精准内收 96% 贴合真实红皮/金皮边缘，绝无外溢穿帮
+      // 水平横切（苹果 / 洋葱）：内收贴合真实表皮边缘
       const rx = scaledSize.x * 0.475;
       const rz = scaledSize.z * 0.475;
       const geo = new THREE.CircleGeometry(1, 64);
@@ -368,7 +138,7 @@ export class RealScanScene {
       botCut.position.y = -0.004;
       this.halfB.add(botCut);
 
-      // 红苹果横切面：在 5 个五角星果室中嵌放 5 颗饱满深棕立体苹果籽！
+      // 红苹果横切面：在 5 个五角星果室中嵌放 5 颗饱满深棕立体苹果籽
       if (this.itemId === 'apple') {
         const seedMat = new THREE.MeshPhysicalMaterial({
           color: 0x3b1504,
@@ -387,7 +157,7 @@ export class RealScanScene {
         }
       }
     } else {
-      // 垂直纵切（牛油果 / 猕猴桃 / 石榴 / 柠檬 / 青柠 / 雪梨 / 荔枝 / 红薯 / 生姜 / 牛角包）
+      // 垂直纵切
       const rz = scaledSize.z * 0.465;
       const ry = scaledSize.y * 0.465;
       const geo = new THREE.CircleGeometry(1, 64);
@@ -443,70 +213,124 @@ export class RealScanScene {
 
   private loadPhotogrammetryAsset(): void {
     const loader = new GLTFLoader();
-    loader.load(this.config.url, (gltf) => {
-      if (this.disposed) return;
+    this.loading = true;
+    this.loadError = null;
+    if (this.active) this.callbacks.onLoadingChange?.(true);
 
-      const raw = gltf.scene;
-      const box = new THREE.Box3().setFromObject(raw);
-      const size = box.getSize(new THREE.Vector3());
-      const center = box.getCenter(new THREE.Vector3());
-      const maxDim = Math.max(size.x, size.y, size.z) || 1;
-      const scale = this.config.targetSize / maxDim;
-      const scaledSize = size.clone().multiplyScalar(scale);
+    loader.load(
+      resolveAssetUrl(this.config.url),
+      (gltf) => {
+        if (this.disposed) return;
 
-      const setupClone = (clone: THREE.Object3D, clipPlane: THREE.Plane | null) => {
-        clone.scale.setScalar(scale);
-        clone.position.set(-center.x * scale, -center.y * scale, -center.z * scale);
-        clone.traverse((obj) => {
-          if ((obj as THREE.Mesh).isMesh) {
-            const mesh = obj as THREE.Mesh;
-            mesh.castShadow = true;
-            mesh.receiveShadow = true;
-            const origMat = mesh.material as THREE.MeshStandardMaterial;
-            const clonedMat = origMat.clone();
-            if (clipPlane) {
-              clonedMat.clippingPlanes = [clipPlane];
-              clonedMat.clipShadows = true;
+        const raw = gltf.scene;
+        // 先套用可选的初始展示角度，再统一居中与按 targetSize 缩放
+        const pivot = new THREE.Group();
+        pivot.add(raw);
+        if (this.config.defaultRotation) {
+          raw.rotation.set(
+            this.config.defaultRotation[0],
+            this.config.defaultRotation[1],
+            this.config.defaultRotation[2]
+          );
+        }
+        pivot.updateMatrixWorld(true);
+
+        const box = new THREE.Box3().setFromObject(pivot);
+        const size = box.getSize(new THREE.Vector3());
+        const center = box.getCenter(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z) || 1;
+        const scale = this.config.targetSize / maxDim;
+        const scaledSize = size.clone().multiplyScalar(scale);
+
+        // 未指定手动 standY 时，自动贴合木底座顶面（底座托盘表面约位于 y = -0.04）
+        if (this.config.standY === undefined) {
+          this.resolvedStandY = Math.max(-1.26, Math.min(-0.68, -scaledSize.y * 0.5 + 0.04));
+        }
+
+        const setupClone = (clone: THREE.Object3D, clipPlane: THREE.Plane | null) => {
+          clone.scale.setScalar(scale);
+          clone.position.set(-center.x * scale, -center.y * scale, -center.z * scale);
+          clone.traverse((obj) => {
+            if ((obj as THREE.Mesh).isMesh) {
+              const mesh = obj as THREE.Mesh;
+              mesh.castShadow = true;
+              mesh.receiveShadow = true;
+              const origMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+              const clonedMats = origMaterials.map((m) => {
+                const clonedMat = (m as THREE.MeshStandardMaterial).clone();
+                if (clipPlane) {
+                  clonedMat.clippingPlanes = [clipPlane];
+                  clonedMat.clipShadows = true;
+                }
+                // 保持原始不透明渲染状态，仅在透视态开启 transparent 避免深度排序伪影
+                this.materials.push({
+                  mat: clonedMat,
+                  origTransparent: clonedMat.transparent,
+                  origOpacity: clonedMat.opacity,
+                  origDepthWrite: clonedMat.depthWrite,
+                });
+                return clonedMat;
+              });
+              mesh.material = Array.isArray(mesh.material) ? clonedMats : clonedMats[0];
             }
-            clonedMat.transparent = true;
-            this.materials.push(clonedMat);
-            mesh.material = clonedMat;
-          }
-        });
-      };
+          });
+        };
 
-      if (this.config.splitAxis !== 'none') {
-        const cloneA = raw.clone(true);
-        const cloneB = raw.clone(true);
-        setupClone(cloneA, this.clipPlaneA);
-        setupClone(cloneB, this.clipPlaneB);
-        this.halfA.add(cloneA);
-        this.halfB.add(cloneB);
-        this.attachPrecisionCutFaces(scaledSize);
-      } else {
-        setupClone(raw, null);
-        this.halfA.add(raw);
+        if (this.config.splitAxis !== 'none') {
+          const cloneA = pivot.clone(true);
+          const cloneB = pivot.clone(true);
+          setupClone(cloneA, this.clipPlaneA);
+          setupClone(cloneB, this.clipPlaneB);
+          this.halfA.add(cloneA);
+          this.halfB.add(cloneB);
+          this.attachPrecisionCutFaces(scaledSize);
+        } else {
+          setupClone(pivot, null);
+          this.halfA.add(pivot);
+        }
+
+        if (this.state.xrayMode) {
+          this.applyXrayToMaterials(true);
+        }
+
+        this.loaded = true;
+        this.loading = false;
+        if (this.active) {
+          this.runtime.setStandHeight(this.resolvedStandY);
+          this.callbacks.onLoadingChange?.(false);
+          this.emitState();
+        }
+      },
+      undefined,
+      () => {
+        if (this.disposed) return;
+        this.loading = false;
+        this.loadError = '3D 实拍模型加载失败，请检查网络或刷新重试。';
+        if (this.active) {
+          this.callbacks.onLoadingChange?.(false, this.loadError);
+        }
       }
-
-      this.loaded = true;
-      if (this.active) this.emitState();
-    });
+    );
   }
 
   public setActive(active: boolean): void {
     this.active = active;
     this.root.visible = active;
     if (active) {
-      this.runtime.setStandHeight(this.config.standY);
+      this.runtime.setStandHeight(this.resolvedStandY);
       this.runtime.setActiveTick((dt) => this.tick(dt));
       this.runtime.snapCameraDefault();
+      this.callbacks.onLoadingChange?.(this.loading, this.loadError ?? undefined);
       this.emitState();
     }
   }
 
   public performPrimaryAction(): void {
     if (this.config.splitAxis === 'none') {
-      this.jumpToStage((this.state.stageIndex + 1) % 3, true);
+      const next = (this.state.stageIndex + 1) % 3;
+      this.nudgeAmp = 0.09;
+      this.nudgeTime = 0;
+      this.jumpToStage(next, true);
       return;
     }
     if (this.state.stageIndex < 2) {
@@ -525,28 +349,57 @@ export class RealScanScene {
     this.state.selectedPart = this.config.partOrder[clamped] ?? this.config.partOrder[0];
     this.coreGroup.visible = this.state.isSplitOpen;
 
-    // 水平横切（苹果 / 洋葱）切开时自动微微俯视切面，第一时间震撼呈现五角星/洋葱同心圆！
-    if (this.state.isSplitOpen && this.config.splitAxis === 'y') {
+    if (this.config.splitAxis === 'none') {
+      // 整件观察型物品：第 1、2 阶段自动平滑聚焦对应部位特写，第 0 阶段恢复全景视角
+      if (clamped === 0) {
+        this.runtime.animateCameraTo(this.runtime.getDefaultCameraPos(), new THREE.Vector3(0, -0.04, 0));
+      } else {
+        this.animateCameraToAnchor(this.state.selectedPart);
+      }
+    } else if (this.state.isSplitOpen && this.config.splitAxis === 'y') {
+      // 水平横切（苹果 / 洋葱）切开时自动微微俯视切面
       const s = this.runtime.getResponsiveDistanceScale();
       this.runtime.animateCameraTo(new THREE.Vector3(0.35 * s, 2.35 * s, 3.65 * s), new THREE.Vector3(0, 0.1, 0));
     }
 
     if (playAudio) {
-      this.callbacks.onActionSound(clamped === 2 ? 'celebrate' : 'split');
+      this.callbacks.onActionSound(clamped === 2 ? 'celebrate' : this.config.splitAxis === 'none' ? 'tap' : 'split');
       this.callbacks.onStageReached(clamped);
     }
     this.emitState();
   }
 
+  private applyXrayToMaterials(enabled: boolean): void {
+    for (const item of this.materials) {
+      if (enabled) {
+        item.mat.transparent = true;
+        item.mat.opacity = 0.34;
+        item.mat.depthWrite = false;
+      } else {
+        item.mat.transparent = item.origTransparent;
+        item.mat.opacity = item.origOpacity;
+        item.mat.depthWrite = item.origDepthWrite;
+      }
+      item.mat.needsUpdate = true;
+    }
+  }
+
   public setXrayMode(enabled: boolean): void {
     this.state.xrayMode = enabled;
-    for (const mat of this.materials) {
-      mat.opacity = enabled ? 0.34 : 1.0;
-      mat.depthWrite = !enabled;
-      mat.needsUpdate = true;
-    }
+    this.applyXrayToMaterials(enabled);
     if (enabled) this.coreGroup.visible = true;
     this.emitState();
+  }
+
+  private animateCameraToAnchor(partId: string): void {
+    const anchor = this.anchors[partId];
+    if (!anchor) return;
+    const s = this.runtime.getResponsiveDistanceScale();
+    const camPos =
+      this.config.splitAxis === 'y' && partId !== this.config.partOrder[0]
+        ? new THREE.Vector3(0.25 * s, 2.6 * s, 3.15 * s)
+        : new THREE.Vector3(anchor.x * 1.4 + 0.55 * s, anchor.y + 0.65 * s, 4.15 * s);
+    this.runtime.animateCameraTo(camPos, anchor.clone().multiplyScalar(0.38));
   }
 
   public focusPart(partId: string, emitCallback = true): void {
@@ -556,15 +409,7 @@ export class RealScanScene {
       this.state.isSplitOpen = true;
       this.coreGroup.visible = true;
     }
-    const anchor = this.config.anchors[partId];
-    if (anchor) {
-      const s = this.runtime.getResponsiveDistanceScale();
-      const camPos =
-        this.config.splitAxis === 'y' && partId !== this.config.partOrder[0]
-          ? new THREE.Vector3(0.25 * s, 2.55 * s, 2.9 * s)
-          : new THREE.Vector3(anchor.x * 1.4 + 0.6 * s, anchor.y + 0.7 * s, 3.6 * s);
-      this.runtime.animateCameraTo(camPos, anchor.clone().multiplyScalar(0.35));
-    }
+    this.animateCameraToAnchor(partId);
     if (emitCallback) this.callbacks.onSelectPart(partId);
     this.emitState();
   }
@@ -576,16 +421,8 @@ export class RealScanScene {
 
   private bindPointerEvents(): void {
     const dom = this.runtime.renderer.domElement;
-    dom.addEventListener('pointerdown', (e) => {
-      if (!this.active) return;
-      this.pointerDown.set(e.clientX, e.clientY);
-    });
-    dom.addEventListener('pointerup', (e) => {
-      if (!this.active || !this.loaded) return;
-      const threshold = e.pointerType === 'touch' ? 18 : 7;
-      if (Math.hypot(e.clientX - this.pointerDown.x, e.clientY - this.pointerDown.y) > threshold) return;
-      this.performPrimaryAction();
-    });
+    dom.addEventListener('pointerdown', this.onPointerDownBound);
+    dom.addEventListener('pointerup', this.onPointerUpBound);
   }
 
   private emitState(): void {
@@ -596,11 +433,20 @@ export class RealScanScene {
   private tick(dt: number): void {
     if (this.disposed || !this.active) return;
 
+    // 整件交互轻弹回馈动画
+    if (this.nudgeAmp > 0.0008) {
+      this.nudgeTime += dt * 18;
+      this.nudgeAmp *= Math.exp(-dt * 5.2);
+      this.root.rotation.y = Math.sin(this.nudgeTime) * this.nudgeAmp;
+    } else if (Math.abs(this.root.rotation.y) > 0.0005) {
+      this.root.rotation.y *= 0.85;
+    }
+
     const targetSplit = this.config.splitAxis !== 'none' && this.state.isSplitOpen ? 1 : 0;
     this.splitAnim += (targetSplit - this.splitAnim) * Math.min(1, dt * 6.5);
 
     if (this.config.splitAxis === 'y') {
-      // 水平横切动画：真实照片扫描上半果优雅升起并后倾展示底面，下半果稳稳展示五角星/洋葱同心圆！
+      // 水平横切动画：上半优雅升起后倾，下半展示剖面
       this.halfA.position.set(0, this.splitAnim * 0.86, -this.splitAnim * 0.56);
       this.halfA.rotation.set(-this.splitAnim * 0.78, 0, 0);
       this.halfB.position.set(0, 0, 0);
@@ -629,10 +475,10 @@ export class RealScanScene {
       );
     }
 
-    if (this.callbacks.onHotspotsUpdate) {
+    if (this.callbacks.onHotspotsUpdate && this.loaded) {
       const w = this.runtime.renderer.domElement.clientWidth;
       const h = this.runtime.renderer.domElement.clientHeight;
-      const list: GenericHotspot[] = Object.entries(this.config.anchors).map(([id, anchor]) => {
+      const list: GenericHotspot[] = Object.entries(this.anchors).map(([id, anchor]) => {
         const pt = anchor.clone().applyMatrix4(this.root.matrixWorld);
         const proj = pt.project(this.runtime.camera);
         return {
@@ -649,6 +495,9 @@ export class RealScanScene {
   public dispose(): void {
     this.disposed = true;
     this.active = false;
+    const dom = this.runtime.renderer.domElement;
+    dom.removeEventListener('pointerdown', this.onPointerDownBound);
+    dom.removeEventListener('pointerup', this.onPointerUpBound);
     this.runtime.scene.remove(this.root);
   }
 }

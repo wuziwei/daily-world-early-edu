@@ -1,4 +1,3 @@
-import type { AgeGroup, NutritionHighlight, PartContent, QuizItem, StageInstruction } from './eggKnowledge.ts';
 import {
   AGE_QUIZZES as EGG_QUIZZES,
   EGG_PARTS,
@@ -7,76 +6,12 @@ import {
   STAGE_ORDER as EGG_STAGE_ORDER,
   STAGE_SHORT_NAMES as EGG_STAGE_SHORT_NAMES,
 } from './eggKnowledge.ts';
-
 import { REAL_SCAN_ITEMS } from './realScanItems.ts';
+import type { DailyItemDefinition, ItemCategoryId, ItemPartSpec, ItemStageSpec } from './types.ts';
+export { ITEM_CATEGORIES } from './types.ts';
+export type { DailyItemDefinition, ItemCategoryId, ItemPartSpec, ItemStageSpec };
 
-export type ItemCategoryId = 'all' | 'fruit' | 'ingredient' | 'bakery' | 'life';
-
-export const ITEM_CATEGORIES: Array<{ id: ItemCategoryId; label: string }> = [
-  { id: 'all', label: '全部' },
-  { id: 'fruit', label: '水果' },
-  { id: 'ingredient', label: '食材蔬菜' },
-  { id: 'bakery', label: '烘焙美食' },
-  { id: 'life', label: '生活与身体' },
-];
-
-export type ItemId =
-  | 'egg'
-  | 'orange'
-  | 'walnut'
-  | 'apple'
-  | 'tooth'
-  | 'avocado'
-  | 'kiwi'
-  | 'pomegranate'
-  | 'lemon'
-  | 'lime'
-  | 'pear'
-  | 'lychee'
-  | 'banana'
-  | 'onion'
-  | 'sweet_potato'
-  | 'ginger'
-  | 'croissant'
-  | 'carrot_cake'
-  | 'strawberry_cake'
-  | 'tea_set'
-  | 'pocket_watch'
-  | 'wooden_bowl'
-  | 'wrench';
-
-export interface ItemPartSpec {
-  id: string;
-  color: string;
-  content: Record<AgeGroup, PartContent>;
-}
-
-export interface ItemStageSpec {
-  id: string;
-  shortName: string;
-  instruction: Record<AgeGroup, StageInstruction>;
-}
-
-export interface DailyItemDefinition {
-  id: ItemId;
-  name: string;
-  categoryId: Exclude<ItemCategoryId, 'all'>;
-  category: string;
-  aliases: string[];
-  valueTabTitle: string;
-  hasVarietyToggle?: boolean;
-  stages: ItemStageSpec[];
-  parts: ItemPartSpec[];
-  nutrition: Record<
-    AgeGroup,
-    {
-      headline: string;
-      dailyTip: string;
-      highlights: NutritionHighlight[];
-    }
-  >;
-  quizzes: Record<AgeGroup, QuizItem[]>;
-}
+export type ItemId = string;
 
 /** 鸡蛋完整定义（复用已有精调内容，保持单一数据源） */
 export const EGG_ITEM_DEF: DailyItemDefinition = {
@@ -1376,7 +1311,7 @@ export const TOOTH_ITEM_DEF: DailyItemDefinition = {
   },
 };
 
-/** 全部已内置的 10 大日常实物（5 大多层精细剥壳模型 + 5 大 Poly Haven CC0 棚拍照片扫描实拍模型） */
+/** 全部内置日常实物（4 套多层精细程序化模型 + 全部 Poly Haven CC0 棚拍照片扫描实拍模型） */
 export const ALL_DAILY_ITEMS: DailyItemDefinition[] = [
   EGG_ITEM_DEF,
   APPLE_ITEM_DEF,

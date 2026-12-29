@@ -1,3 +1,5 @@
+import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -11,6 +13,10 @@ ROOT = Path(__file__).resolve().parent.parent
 MODEL_DIR = ROOT / "models-tts" / "csy-teochew-tts"
 OUT_DIR = ROOT / "public" / "audio"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
+MANIFEST_PATH = ROOT / "scripts" / ".teochew_manifest.json"
+
+# 保护鸡蛋 VoxCPM2 潮汕克隆开场样音，避免被覆盖
+PROTECTED_KEYS = {"lang_teochew_egg_item"}
 
 EXTRACT_NODE_CODE = r"""
 import { MULTILINGUAL_LEXICON } from './src/data/languages.ts';
@@ -18,9 +24,9 @@ import { MULTILINGUAL_LEXICON } from './src/data/languages.ts';
 const clips = [];
 for (const [itemId, lex] of Object.entries(MULTILINGUAL_LEXICON)) {
   const itemTc = lex.item.teochew;
-  // 去掉斜杠备选词，取最地道的主潮汕名称放最前面
   const primaryItemWord = itemTc.word.split('/')[0].replace(/[（(][^）)]*[）)]/g, '').trim();
   clips.push({
+    itemId,
     key: `lang_teochew_${itemId}_item`,
     text: `${primaryItemWord}！${itemTc.sentence}`,
   });
@@ -28,6 +34,7 @@ for (const [itemId, lex] of Object.entries(MULTILINGUAL_LEXICON)) {
     const pTc = byLang.teochew;
     const primaryPartWord = pTc.word.split('/')[0].replace(/[（(][^）)]*[）)]/g, '').trim();
     clips.push({
+      itemId,
       key: `lang_teochew_${itemId}_part_${partId}`,
       text: `${primaryPartWord}！${pTc.sentence}`,
     });
@@ -58,8 +65,9 @@ PUNCT_MAP = {
     "-": " ",
 }
 
-# 针对早教中极少数冷僻/数字字符补全最地道的潮汕白话字替换
+# 针对早教中极少数冷僻/数字/英文缩写字符补全地道的潮汕白话字替换
 TEOCHEW_TEXT_NORMALIZE = [
+    ("LED", "节能"),
     ("维生素 C", "维他命"),
     ("维 C", "维他命"),
     ("Omega-3", "好油脂"),
@@ -102,7 +110,6 @@ class TeochewSynthesizer:
             [float(self.meta.get("temperature", 0.5)), float(self.meta.get("default_length_scale", 0.92))],
             dtype=np.float32,
         )
-        # spk=0 为柔和清晰的虚拟潮汕音色
         self.spk = np.array([0], dtype=np.int64)
 
     def text_to_pengim(self, raw_text: str) -> str:
@@ -129,7 +136,6 @@ class TeochewSynthesizer:
                 i += 1
                 continue
 
-            # 最长正向匹配 40,944 潮汕连读词典，未命中回退 9,180 单字词典
             matched = None
             for length in range(min(self.max_word_len, n - i), 1, -1):
                 sub = text[i : i + length]
@@ -146,7 +152,6 @@ class TeochewSynthesizer:
             i += 1
 
         joined = " ".join(tokens)
-        # 紧贴标点去掉多余前空格
         joined = re.sub(r"\s+([,.!?;:])", r"\1", joined)
         joined = re.sub(r"\s+", " ", joined).strip()
         if joined and joined[-1] not in ".!?":
@@ -159,7 +164,6 @@ class TeochewSynthesizer:
         if not ids_plain:
             raise ValueError(f"Empty phoneme sequence for: {text}")
 
-        # Matcha-TTS 标准 blank-intersperse 序列
         ids = [0]
         for tid in ids_plain:
             ids.extend([tid, 0])
@@ -169,7 +173,6 @@ class TeochewSynthesizer:
         mel, _ = self.mel_sess.run(None, {"x": x, "x_lengths": xl, "scales": self.scales, "spks": self.spk})
         wav = self.voc_sess.run(None, {"mel": mel})[0].squeeze().astype(np.float32)
 
-        # 温和峰值归一化至 -1.5 dBFS，消除杂音并确保在 iPad 扬声器清晰响亮
         peak = float(np.max(np.abs(wav))) if len(wav) > 0 else 1.0
         if peak > 1e-4:
             wav = wav * (0.84 / peak)
@@ -188,7 +191,24 @@ class TeochewSynthesizer:
         return pengim, len(wav) / self.sr
 
 
+def text_digest(text: str) -> str:
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description="增量/全量离线合成 CSY-Teochew-TTS 潮汕话神经语音")
+    parser.add_argument("--refresh-items", nargs="*", default=[], help="强制重新合成指定 itemId 列表的潮汕语音")
+    parser.add_argument("--force-all", action="store_true", help="重新合成除保护列表外的全部潮汕语音")
+    args = parser.parse_args()
+
+    refresh_items = set(args.refresh_items)
+    manifest: dict[str, str] = {}
+    if MANIFEST_PATH.exists():
+        try:
+            manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            manifest = {}
+
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", EXTRACT_NODE_CODE],
         cwd=str(ROOT),
@@ -197,19 +217,44 @@ def main() -> None:
         check=True,
     )
     clips = json.loads(proc.stdout)
-    synth = TeochewSynthesizer(MODEL_DIR)
-    print(f"Synthesizing {len(clips)} Teochew neural voice clips via CSY-Teochew-TTS-Edge...", flush=True)
 
+    todo = []
+    for clip in clips:
+        key = clip["key"]
+        out_path = OUT_DIR / f"{key}.mp3"
+        digest = text_digest(clip["text"])
+        exists = out_path.exists() and out_path.stat().st_size > 500
+        if key in PROTECTED_KEYS and exists:
+            manifest[key] = digest
+            continue
+        if (
+            not exists
+            or args.force_all
+            or clip["itemId"] in refresh_items
+            or (key in manifest and manifest[key] != digest)
+        ):
+            todo.append((clip, digest))
+        else:
+            manifest[key] = digest
+
+    print(f"Teochew clips total: {len(clips)}, cached: {len(clips) - len(todo)}, synthesizing: {len(todo)}...", flush=True)
+    if not todo:
+        MANIFEST_PATH.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        return
+
+    synth = TeochewSynthesizer(MODEL_DIR)
     total_kb = 0.0
-    for idx, clip in enumerate(clips, 1):
+    for idx, (clip, digest) in enumerate(todo, 1):
         out_path = OUT_DIR / f"{clip['key']}.mp3"
         pengim, dur = synth.synthesize_to_mp3(clip["text"], out_path)
         kb = out_path.stat().st_size / 1024
         total_kb += kb
-        if idx <= 6 or idx % 15 == 0 or idx == len(clips):
-            print(f"  [{idx:3d}/{len(clips)}] {clip['key']} ({dur:.2f}s, {kb:.1f}KB) -> {pengim[:60]}", flush=True)
+        manifest[clip["key"]] = digest
+        if idx <= 6 or idx % 15 == 0 or idx == len(todo):
+            print(f"  [{idx:3d}/{len(todo)}] {clip['key']} ({dur:.2f}s, {kb:.1f}KB) -> {pengim[:60]}", flush=True)
 
-    print(f"Done! {len(clips)} Teochew clips generated, total {total_kb/1024:.2f} MB.", flush=True)
+    MANIFEST_PATH.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"Done! {len(todo)} Teochew clips synthesized ({total_kb/1024:.2f} MB).", flush=True)
 
 
 if __name__ == "__main__":
