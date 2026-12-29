@@ -1,0 +1,20 @@
+# 依赖与构建产物
+node_modules/
+dist/
+
+# Python 虚拟环境与缓存
+.venv*/
+venv/
+__pycache__/
+*.py[cod]
+
+# 本地大体积 TTS 模型权重与音频备份（运行 scripts/ 自动下载或生成）
+models-tts/
+
+# 系统与编辑器文件
+.DS_Store
+*.log
+.env
+.env.*
+.vscode/
+.idea/

@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="theme-color" content="#edf3f8" />
+    <title>日常万物 · 3D 拟真多语言日常生活早教系统</title>
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-title">日常万物</span>
+        </div>
+
+        <div id="search-popover" class="search-popover">
+          <form id="search-form" class="search-bar" autocomplete="off">
+            <label for="term-input" class="sr-only">输入日常物品词条</label>
+            <input
+              id="term-input"
+              class="search-input"
+              type="text"
+              value="鸡蛋"
+              placeholder="输入日常物品：鸡蛋、橘子、核桃、苹果、牙齿..."
+              list="daily-suggestions"
+            />
+            <datalist id="daily-suggestions">
+              <option value="鸡蛋"></option>
+              <option value="橘子"></option>
+              <option value="核桃"></option>
+              <option value="苹果"></option>
+              <option value="牙齿"></option>
+            </datalist>
+            <button type="submit" class="search-submit">探索</button>
+          </form>
+
+          <!-- 分类筛选 + 日常实物一键直达（移动端弹出层） -->
+          <div id="mobile-cat-tabs" class="cat-tabs mobile-only-flex" role="tablist" aria-label="物品分类"></div>
+          <div id="mobile-item-picks" class="item-picks mobile-only-flex" aria-label="切换高拟真 3D 日常实物"></div>
+        </div>
+
+        <div class="topbar-controls">
+          <button type="button" id="btn-mobile-search" class="icon-pill mobile-only" aria-expanded="false">
+            鸡蛋 ▾
+          </button>
+
+          <div class="segmented" role="radiogroup" aria-label="选择儿童年龄段">
+            <button type="button" class="seg-btn" data-age="toddler" aria-pressed="false">2-4岁</button>
+            <button type="button" class="seg-btn is-active" data-age="explorer" aria-pressed="true">5-7岁</button>
+            <button type="button" class="seg-btn" data-age="scientist" aria-pressed="false">8-10岁</button>
+          </div>
+
+          <div class="segmented segmented-compact" aria-label="声音与大屏控制">
+            <button type="button" id="btn-sound" class="seg-btn is-active" aria-pressed="true" title="开关音效与语音">
+              语音开
+            </button>
+            <button type="button" id="btn-fullscreen" class="seg-btn" aria-pressed="false" title="全屏专注 3D 探索">
+              全屏
+            </button>
+            <button type="button" id="btn-tv" class="seg-btn desktop-only" aria-pressed="false" title="切换 Apple TV / Android TV 遥控模式">
+              TV遥控
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- 左侧 / 全屏 3D 高拟真微距交互舞台 -->
+        <section class="stage-column" aria-label="3D 拟真交互舞台">
+          <div class="stage-viewport">
+            <div id="canvas-host" class="canvas-host"></div>
+
+            <!-- 3D 空间解剖标注浮层 -->
+            <div id="hotspots-layer" class="hotspots-layer" aria-hidden="false"></div>
+
+            <!-- 顶部浮层容器：左侧阶段标题 + 右侧材质透视开关（Flex 并排物理防重叠） -->
+            <div class="stage-top-bar">
+              <div class="stage-overlay-top">
+                <h1 id="stage-title" class="stage-title">先仔细观察蛋壳</h1>
+                <p id="stage-hint" class="stage-hint">拖拽旋转鸡蛋看看钝端和尖端，再连续轻敲 3 下让蛋壳裂开。</p>
+              </div>
+
+              <div class="stage-overlay-tools">
+                <div id="egg-variety-group" class="segmented segmented-glass" aria-label="蛋壳品种切换">
+                  <button type="button" class="seg-btn is-active" data-variety="brown" aria-pressed="true">土鸡蛋</button>
+                  <button type="button" class="seg-btn" data-variety="white" aria-pressed="false">白壳蛋</button>
+                </div>
+                <div class="segmented segmented-glass" aria-label="观察辅助视图">
+                  <button type="button" id="btn-xray" class="seg-btn" aria-pressed="false">透视</button>
+                  <button type="button" id="btn-labels" class="seg-btn is-active" aria-pressed="true">标注</button>
+                  <button type="button" id="btn-exit-fullscreen" class="seg-btn is-active" hidden>退出全屏</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 进度轻提示（剥壳 / 剥橘皮 / 刷菌斑阶段显示） -->
+            <div id="peel-progress-bar" class="peel-progress" hidden>
+              <span id="peel-progress-text">已剥离 0 / 18 片蛋壳</span>
+              <div class="peel-track">
+                <div id="peel-fill" class="peel-fill"></div>
+              </div>
+            </div>
+
+            <!-- TV 遥控器模拟条 -->
+            <div id="tv-dock" class="tv-dock" hidden>
+              <div class="tv-dpad" aria-label="TV 遥控器方向键">
+                <button type="button" class="tv-key" data-tv="left" title="向左旋转">←</button>
+                <button type="button" class="tv-key" data-tv="up" title="向上俯仰">↑</button>
+                <button type="button" class="tv-key tv-key-ok" data-tv="ok" title="确认交互">OK</button>
+                <button type="button" class="tv-key" data-tv="down" title="向下俯仰">↓</button>
+                <button type="button" class="tv-key" data-tv="right" title="向右旋转">→</button>
+              </div>
+              <span id="tv-hint-text" class="tv-hint-text">方向键旋转模型，确认键推进探索，X 键开关透视。</span>
+            </div>
+
+            <!-- 舞台底部主操作区 -->
+            <div class="stage-overlay-bottom">
+              <div class="action-row">
+                <button type="button" id="btn-primary-action" class="primary-cta">敲一敲蛋壳</button>
+                <button type="button" id="btn-peel-all" class="secondary-action" hidden>一键完成</button>
+                <button type="button" id="btn-reset" class="text-action">重置</button>
+              </div>
+
+              <!-- 移动端与 iPad 竖屏：底部知识抽屉唤出条 -->
+              <button type="button" id="btn-open-sheet" class="sheet-teaser" aria-expanded="false">
+                <span class="sheet-teaser-bar" aria-hidden="true"></span>
+                <span class="sheet-teaser-main">
+                  <strong id="teaser-part-name">蛋壳</strong>
+                  <span id="teaser-part-sub">会呼吸的天然盔甲</span>
+                </span>
+                <span class="sheet-teaser-cta">结构与双语 ↑</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 五步真实探索进度条（动态同步当前物品 5 阶段） -->
+          <nav id="stage-stepper" class="stage-stepper" aria-label="探索步骤"></nav>
+        </section>
+
+        <!-- 移动端抽屉背景遮罩 -->
+        <div id="sheet-backdrop" class="sheet-backdrop" hidden></div>
+
+        <!-- 右侧栏（桌面/iPad横屏） / 可拖拽底部抽屉（iPhone/iPad竖屏） -->
+        <aside id="info-sheet" class="info-column" aria-label="分龄结构与多语言讲解">
+          <div id="sheet-drag-handle" class="sheet-handle-zone">
+            <span class="sheet-grabber" aria-hidden="true"></span>
+            <button type="button" id="btn-close-sheet" class="sheet-close-btn" aria-label="收起讲解面板">收起</button>
+          </div>
+
+          <div class="info-scroll-body">
+            <!-- 4 大生活分类筛选 + 23 种高拟真日常实物快捷切换栏 -->
+            <div id="desktop-cat-tabs" class="cat-tabs" role="tablist" aria-label="物品分类"></div>
+            <div id="desktop-item-picks" class="item-picks item-picks-sidebar" aria-label="切换日常物品"></div>
+
+            <!-- 未知长尾词条时的 AI 管线预览横条 -->
+            <div id="catalog-banner" class="catalog-banner" hidden>
+              <div class="catalog-banner-head">
+                <h2 id="catalog-banner-title" class="panel-heading"></h2>
+                <button type="button" id="btn-back-current" class="text-action">关闭提示</button>
+              </div>
+              <p id="catalog-banner-desc" class="body-copy"></p>
+              <div id="catalog-banner-layers" class="catalog-layers"></div>
+            </div>
+
+            <!-- 多语言 / 方言教学切换条（普通话 / English / 粤语 / 潮汕话） -->
+            <div class="lang-bar">
+              <div class="segmented lang-segmented" role="radiogroup" aria-label="选择教学语言或方言">
+                <button type="button" class="seg-btn is-active" data-lang="zh" aria-pressed="true">普通话</button>
+                <button type="button" class="seg-btn" data-lang="en" aria-pressed="false">English</button>
+                <button type="button" class="seg-btn" data-lang="yue" aria-pressed="false">粤语</button>
+                <button type="button" class="seg-btn" data-lang="teochew" aria-pressed="false">潮汕话</button>
+              </div>
+            </div>
+
+            <!-- 非普通话时展示：多语言 / 潮汕方言对照词卡 + 亲子录音 -->
+            <div id="lang-card" class="lang-card" hidden>
+              <div class="lang-card-top">
+                <div class="lang-word-row">
+                  <strong id="lang-word" class="lang-word">Eggshell</strong>
+                  <span id="lang-phonetic" class="lang-phonetic">/ˈeɡ.ʃel/</span>
+                </div>
+                <div class="lang-actions">
+                  <button type="button" id="btn-lang-speak" class="speak-btn">听发音</button>
+                  <button type="button" id="btn-dialect-rec" class="speak-btn" hidden>录潮汕原声</button>
+                </div>
+              </div>
+              <p id="lang-sentence" class="body-copy"></p>
+              <p id="lang-note" class="muted-copy lang-note" hidden></p>
+            </div>
+
+            <div class="panel-header">
+              <div>
+                <h2 id="age-stage-heading" class="panel-heading">5-7 岁 · 好奇探索</h2>
+                <p id="age-stage-subtitle" class="muted-copy"></p>
+              </div>
+              <button type="button" id="btn-speak" class="speak-btn" title="朗读当前讲解">朗读</button>
+            </div>
+
+            <div class="panel-tabs" role="tablist" aria-label="知识板块切换">
+              <button type="button" id="tab-btn-structure" class="tab-btn is-active" data-tab="structure" role="tab" aria-selected="true">
+                鸡蛋构成
+              </button>
+              <button type="button" id="tab-btn-nutrition" class="tab-btn" data-tab="nutrition" role="tab" aria-selected="false">
+                食用价值
+              </button>
+              <button type="button" class="tab-btn" data-tab="quiz" role="tab" aria-selected="false">
+                趣味问答
+              </button>
+            </div>
+
+            <!-- Tab 1: 解剖结构 -->
+            <div id="tab-structure" class="tab-panel" role="tabpanel">
+              <div class="parts-selector" id="parts-selector" role="listbox" aria-label="选择物体部位"></div>
+
+              <article class="detail-section">
+                <h3 id="part-title" class="detail-title">蛋壳</h3>
+                <p id="part-nickname" class="part-nickname"></p>
+
+                <div class="detail-block">
+                  <h4 class="detail-label">结构特点</h4>
+                  <p id="part-structure" class="body-copy"></p>
+                </div>
+
+                <div class="detail-block">
+                  <h4 class="detail-label">生活与食用常识</h4>
+                  <p id="part-nutrition" class="body-copy"></p>
+                </div>
+
+                <div class="detail-block">
+                  <h4 class="detail-label">真实小发现</h4>
+                  <p id="part-funfact" class="body-copy"></p>
+                </div>
+              </article>
+            </div>
+
+            <!-- Tab 2: 食用价值 / 护牙指南 -->
+            <div id="tab-nutrition" class="tab-panel" role="tabpanel" hidden>
+              <h3 id="nutrition-headline" class="detail-title"></h3>
+              <p id="nutrition-daily-tip" class="body-copy nutrition-tip"></p>
+              <div id="nutrition-list" class="nutrition-list"></div>
+            </div>
+
+            <!-- Tab 3: 分龄趣味问答 -->
+            <div id="tab-quiz" class="tab-panel" role="tabpanel" hidden>
+              <div id="quiz-container" class="quiz-container"></div>
+            </div>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

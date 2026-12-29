@@ -1,0 +1,1362 @@
+import './styles.css';
+import { SoundAndSpeechEngine } from './audio/soundEngine';
+import { AGE_PROFILES, AgeGroup, EggPartId, EggStage, STAGE_ORDER } from './data/eggKnowledge';
+import {
+  ALL_DAILY_ITEMS,
+  DailyItemDefinition,
+  findDailyItem,
+  ITEM_CATEGORIES,
+  ITEM_MAP,
+  ItemCategoryId,
+  ItemId,
+} from './data/itemsCatalog';
+import { LanguageId, MULTILINGUAL_LEXICON, ZH_ITEM_INTROS } from './data/languages';
+import { DailyItemScene, GenericHotspot, GenericSceneState, ProceduralItemId } from './scene/DailyItemScene';
+import { EggScene, EggSceneState, ProjectedHotspot } from './scene/EggScene';
+import { RealScanItemId, RealScanScene } from './scene/RealScanScene';
+import { SharedStageRuntime } from './scene/sharedRuntime';
+import { ShellVariety } from './scene/textures';
+
+const REAL_SCAN_IDS = new Set<string>([
+  'apple',
+  'avocado',
+  'kiwi',
+  'pomegranate',
+  'lemon',
+  'lime',
+  'pear',
+  'lychee',
+  'banana',
+  'onion',
+  'sweet_potato',
+  'ginger',
+  'croissant',
+  'carrot_cake',
+  'strawberry_cake',
+  'tea_set',
+  'pocket_watch',
+  'wooden_bowl',
+  'wrench',
+]);
+const ITEM_OVERVIEW_ID = '__item__';
+
+interface UnifiedViewState {
+  stageIndex: number;
+  selectedPart: string;
+  xrayMode: boolean;
+  progressCurrent: number;
+  progressTotal: number;
+  progressLabel: string;
+  showProgress: boolean;
+  showPeelAll: boolean;
+  crackLeft: number;
+  isSplitOpen: boolean;
+}
+
+function byId<T extends HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`Missing element #${id}`);
+  return el as T;
+}
+
+class EarlyEduApp {
+  private currentItemId: ItemId = 'egg';
+  private activeCategory: ItemCategoryId = 'all';
+  private ageGroup: AgeGroup = 'explorer';
+  private language: LanguageId = 'zh';
+  private activeTab: 'structure' | 'nutrition' | 'quiz' = 'structure';
+  private tvMode = false;
+  private immersiveMode = false;
+  private sheetOpen = false;
+  private showLabels = true;
+  private stopDialectRecFn: (() => Promise<boolean>) | null = null;
+  private quizAnswers = new Map<string, number>();
+
+  private viewState: UnifiedViewState = {
+    stageIndex: 0,
+    selectedPart: ITEM_OVERVIEW_ID,
+    xrayMode: false,
+    progressCurrent: 0,
+    progressTotal: 18,
+    progressLabel: '',
+    showProgress: false,
+    showPeelAll: false,
+    crackLeft: 3,
+    isSplitOpen: false,
+  };
+
+  private audio = new SoundAndSpeechEngine();
+  private runtime: SharedStageRuntime | null = null;
+  private eggScene: EggScene | null = null;
+  private dailySceneCache = new Map<ProceduralItemId, DailyItemScene>();
+  private dailyScene: DailyItemScene | null = null;
+  private realScanCache = new Map<RealScanItemId, RealScanScene>();
+  private realScanScene: RealScanScene | null = null;
+
+  private canvasHost = byId<HTMLDivElement>('canvas-host');
+  private hotspotsLayer = byId<HTMLDivElement>('hotspots-layer');
+  private hotspotNodes = new Map<string, HTMLButtonElement>();
+
+  private stageTitleEl = byId<HTMLHeadingElement>('stage-title');
+  private stageHintEl = byId<HTMLParagraphElement>('stage-hint');
+  private primaryCtaEl = byId<HTMLButtonElement>('btn-primary-action');
+  private peelAllBtnEl = byId<HTMLButtonElement>('btn-peel-all');
+  private peelProgressEl = byId<HTMLDivElement>('peel-progress-bar');
+  private peelProgressTextEl = byId<HTMLSpanElement>('peel-progress-text');
+  private peelFillEl = byId<HTMLDivElement>('peel-fill');
+  private stageStepperEl = byId<HTMLElement>('stage-stepper');
+  private eggVarietyGroupEl = byId<HTMLDivElement>('egg-variety-group');
+
+  private tvDockEl = byId<HTMLDivElement>('tv-dock');
+  private tvHintEl = byId<HTMLSpanElement>('tv-hint-text');
+
+  private ageHeadingEl = byId<HTMLHeadingElement>('age-stage-heading');
+  private ageSubtitleEl = byId<HTMLParagraphElement>('age-stage-subtitle');
+  private tabBtnStructureEl = byId<HTMLButtonElement>('tab-btn-structure');
+  private tabBtnNutritionEl = byId<HTMLButtonElement>('tab-btn-nutrition');
+  private partsSelectorEl = byId<HTMLDivElement>('parts-selector');
+  private partTitleEl = byId<HTMLHeadingElement>('part-title');
+  private partNicknameEl = byId<HTMLParagraphElement>('part-nickname');
+  private partStructureEl = byId<HTMLParagraphElement>('part-structure');
+  private partNutritionEl = byId<HTMLParagraphElement>('part-nutrition');
+  private partFunfactEl = byId<HTMLParagraphElement>('part-funfact');
+
+  private nutritionHeadlineEl = byId<HTMLHeadingElement>('nutrition-headline');
+  private nutritionDailyTipEl = byId<HTMLParagraphElement>('nutrition-daily-tip');
+  private nutritionListEl = byId<HTMLDivElement>('nutrition-list');
+  private quizContainerEl = byId<HTMLDivElement>('quiz-container');
+
+  private catalogBannerEl = byId<HTMLDivElement>('catalog-banner');
+  private catalogTitleEl = byId<HTMLHeadingElement>('catalog-banner-title');
+  private catalogDescEl = byId<HTMLParagraphElement>('catalog-banner-desc');
+  private catalogLayersEl = byId<HTMLDivElement>('catalog-banner-layers');
+
+  private langCardEl = byId<HTMLDivElement>('lang-card');
+  private langWordEl = byId<HTMLElement>('lang-word');
+  private langPhoneticEl = byId<HTMLSpanElement>('lang-phonetic');
+  private langSentenceEl = byId<HTMLParagraphElement>('lang-sentence');
+  private langNoteEl = byId<HTMLParagraphElement>('lang-note');
+  private langSpeakBtnEl = byId<HTMLButtonElement>('btn-lang-speak');
+  private dialectRecBtnEl = byId<HTMLButtonElement>('btn-dialect-rec');
+
+  private infoSheetEl = byId<HTMLElement>('info-sheet');
+  private sheetBackdropEl = byId<HTMLDivElement>('sheet-backdrop');
+  private openSheetBtnEl = byId<HTMLButtonElement>('btn-open-sheet');
+  private teaserPartNameEl = byId<HTMLElement>('teaser-part-name');
+  private teaserPartSubEl = byId<HTMLSpanElement>('teaser-part-sub');
+  private mobileSearchBtnEl = byId<HTMLButtonElement>('btn-mobile-search');
+  private fullscreenBtnEl = byId<HTMLButtonElement>('btn-fullscreen');
+  private exitFullscreenBtnEl = byId<HTMLButtonElement>('btn-exit-fullscreen');
+
+  constructor() {
+    this.renderItemPickers();
+    this.bindUIEvents();
+    this.bindSheetAndFullscreen();
+    this.bindKeyboardAndTVControls();
+
+    // 先同步渲染首屏 UI，再延迟一帧挂载 WebGL 保证毫秒级开屏零闪烁
+    this.rebuildItemChrome(this.getItem());
+    this.renderAgeContent();
+    this.renderState();
+
+    requestAnimationFrame(() => {
+      this.initSharedRuntime();
+      this.activateSceneForItem(this.currentItemId);
+      // 错峰在后台静默预热其余 4 个高拟真 3D 实物，确保首次点击切换也是 0ms 瞬开
+      const preloadOrder: ProceduralItemId[] = ['orange', 'walnut', 'tooth'];
+      preloadOrder.forEach((id, idx) => {
+        window.setTimeout(() => {
+          this.ensureDailyScene(id);
+        }, 420 + idx * 320);
+      });
+    });
+  }
+
+  private initSharedRuntime(): void {
+    if (this.runtime) return;
+    try {
+      this.runtime = new SharedStageRuntime(this.canvasHost);
+    } catch {
+      this.canvasHost.innerHTML =
+        '<div style="display:flex;align-items:center;justify-content:center;height:100%;padding:24px;text-align:center;color:#4a5b6c;">当前浏览器环境未启用 WebGL 渲染，请在支持 WebGL 的桌面或移动浏览器中打开体验高拟真 3D 实物模型。</div>';
+    }
+  }
+
+  private getItem(): DailyItemDefinition {
+    return ITEM_MAP[this.currentItemId];
+  }
+
+  private renderItemPickers(): void {
+    const catBoxes = [
+      byId<HTMLDivElement>('desktop-cat-tabs'),
+      byId<HTMLDivElement>('mobile-cat-tabs'),
+    ];
+    for (const cBox of catBoxes) {
+      cBox.innerHTML = '';
+      for (const cat of ITEM_CATEGORIES) {
+        const count =
+          cat.id === 'all'
+            ? ALL_DAILY_ITEMS.length
+            : ALL_DAILY_ITEMS.filter((it) => it.categoryId === cat.id).length;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cat-tab-btn';
+        btn.dataset.catId = cat.id;
+        btn.textContent = `${cat.label} (${count})`;
+        btn.classList.toggle('is-active', cat.id === this.activeCategory);
+        btn.addEventListener('click', () => {
+          this.activeCategory = cat.id;
+          this.audio.playSelect();
+          this.renderItemPickers();
+        });
+        cBox.appendChild(btn);
+      }
+    }
+
+    const filtered =
+      this.activeCategory === 'all'
+        ? ALL_DAILY_ITEMS
+        : ALL_DAILY_ITEMS.filter((it) => it.categoryId === this.activeCategory);
+
+    const containers = [
+      byId<HTMLDivElement>('desktop-item-picks'),
+      byId<HTMLDivElement>('mobile-item-picks'),
+    ];
+    for (const box of containers) {
+      box.innerHTML = '';
+      for (const item of filtered) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'item-pick-btn';
+        btn.dataset.itemId = item.id;
+        btn.textContent = item.name;
+        btn.addEventListener('click', () => {
+          this.selectItem(item.id, true);
+          document.body.classList.remove('is-mobile-search-open');
+          this.mobileSearchBtnEl.setAttribute('aria-expanded', 'false');
+        });
+        box.appendChild(btn);
+      }
+    }
+
+    // 同步 datalist 提示所有 23 种物品
+    const dl = byId<HTMLDataListElement>('daily-suggestions');
+    dl.innerHTML = ALL_DAILY_ITEMS.map((it) => `<option value="${it.name}"></option>`).join('');
+    this.syncItemPickerActive();
+  }
+
+  private syncItemPickerActive(): void {
+    document.querySelectorAll<HTMLButtonElement>('[data-item-id]').forEach((btn) => {
+      const active = btn.dataset.itemId === this.currentItemId;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    const name = this.getItem().name;
+    this.mobileSearchBtnEl.textContent = `${name} ▾`;
+    byId<HTMLInputElement>('term-input').value = name;
+  }
+
+  /** 0ms 瞬切当前 3D 实物模型（共享单 WebGL 上下文 + 场景缓存复用） */
+  private selectItem(itemId: ItemId, speakIntro = false): void {
+    if (this.currentItemId === itemId && this.runtime) {
+      this.resetActiveScene();
+      if (speakIntro) this.speakStage(0);
+      return;
+    }
+
+    this.audio.stopSpeech();
+    this.cancelDialectRecording();
+    this.currentItemId = itemId;
+    this.catalogBannerEl.hidden = true;
+
+    const item = this.getItem();
+    this.viewState = {
+      stageIndex: 0,
+      selectedPart: ITEM_OVERVIEW_ID,
+      xrayMode: false,
+      progressCurrent: 0,
+      progressTotal: itemId === 'egg' ? 18 : itemId === 'orange' ? 8 : itemId === 'tooth' ? 6 : 0,
+      progressLabel: '',
+      showProgress: false,
+      showPeelAll: false,
+      crackLeft: AGE_PROFILES[this.ageGroup].tapsToCrack,
+      isSplitOpen: false,
+    };
+
+    this.syncItemPickerActive();
+    this.rebuildItemChrome(item);
+    this.renderAgeContent();
+    this.renderState();
+    this.activateSceneForItem(itemId);
+
+    if (speakIntro) {
+      this.speakItemNameIntro();
+    }
+  }
+
+  private rebuildItemChrome(item: DailyItemDefinition): void {
+    // 1. 重建 3D 标注点 DOM
+    this.hotspotsLayer.innerHTML = '';
+    this.hotspotNodes.clear();
+    for (const part of item.parts) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'hotspot-pin';
+      btn.hidden = true;
+      btn.innerHTML = `<span class="hotspot-dot" style="background:${part.color}"></span><span class="hotspot-name"></span>`;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.focusActivePart(part.id);
+        this.switchTab('structure');
+      });
+      this.hotspotsLayer.appendChild(btn);
+      this.hotspotNodes.set(part.id, btn);
+    }
+
+    // 2. 重建底部 5 步真实流程条
+    this.stageStepperEl.innerHTML = '';
+    item.stages.forEach((st, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'step-item';
+      btn.dataset.stageIdx = String(idx);
+      btn.textContent = `${idx + 1}. ${st.shortName}`;
+      btn.addEventListener('click', () => {
+        this.jumpActiveStage(idx);
+        this.audio.playSelect();
+      });
+      this.stageStepperEl.appendChild(btn);
+    });
+
+    // 3. 重建右侧部位选择器（第一项永远是「认识物品名称」，再是各个内部构成）
+    this.partsSelectorEl.innerHTML = '';
+    const introBtn = document.createElement('button');
+    introBtn.type = 'button';
+    introBtn.className = 'part-option';
+    introBtn.dataset.partId = ITEM_OVERVIEW_ID;
+    introBtn.innerHTML = `<span class="part-dot" style="background:#c96a08"></span><span class="part-opt-label">认识${ZH_ITEM_INTROS[item.id].word}</span>`;
+    introBtn.addEventListener('click', () => {
+      this.viewState.selectedPart = ITEM_OVERVIEW_ID;
+      this.runtime?.snapCameraDefault();
+      this.audio.playSelect();
+      this.renderState();
+      this.speakItemNameIntro();
+    });
+    this.partsSelectorEl.appendChild(introBtn);
+
+    for (const part of item.parts) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'part-option';
+      btn.dataset.partId = part.id;
+      btn.innerHTML = `<span class="part-dot" style="background:${part.color}"></span><span class="part-opt-label"></span>`;
+      btn.addEventListener('click', () => {
+        this.focusActivePart(part.id);
+      });
+      this.partsSelectorEl.appendChild(btn);
+    }
+
+    // 4. 更新物品专属控件与标签标题
+    this.eggVarietyGroupEl.hidden = !item.hasVarietyToggle;
+    this.tabBtnStructureEl.textContent = `${item.name}构成`;
+    this.tabBtnNutritionEl.textContent = item.valueTabTitle;
+  }
+
+  private ensureEggScene(): EggScene | null {
+    if (!this.runtime) return null;
+    if (this.eggScene) return this.eggScene;
+    this.eggScene = new EggScene(
+      this.runtime,
+      {
+        onStateChange: (s: EggSceneState) => {
+          const stageIndex = STAGE_ORDER.indexOf(s.stage);
+          const preserveOverview = stageIndex === 0 && this.viewState.selectedPart === ITEM_OVERVIEW_ID;
+          this.viewState = {
+            stageIndex,
+            selectedPart: preserveOverview ? ITEM_OVERVIEW_ID : s.selectedPart,
+            xrayMode: s.xrayMode,
+            progressCurrent: s.peeledCount,
+            progressTotal: s.totalShards,
+            progressLabel: `已剥离 ${s.peeledCount} / ${s.totalShards} 片蛋壳`,
+            showProgress: s.stage === 'peeling',
+            showPeelAll: s.stage === 'peeling',
+            crackLeft: Math.max(1, s.tapsToCrack - s.crackClicks),
+            isSplitOpen: s.albumenSplit,
+          };
+          this.renderState();
+        },
+        onTapShell: (_lvl, reachedPeeling) => {
+          if (reachedPeeling) {
+            this.audio.playCrack();
+            this.speakStage(2);
+          } else {
+            this.audio.playTap(1);
+            this.speakStage(1);
+          }
+        },
+        onPeelShard: (peeledCount, totalShards, allDone) => {
+          this.audio.playPeel(peeledCount / Math.max(1, totalShards));
+          if (allDone) {
+            window.setTimeout(() => {
+              this.audio.playSelect();
+              this.speakStage(3);
+            }, 260);
+          }
+        },
+        onPeelMembrane: () => {
+          this.audio.playMembrane();
+          window.setTimeout(() => {
+            this.audio.playSplit();
+            this.audio.playCelebrate();
+            this.speakStage(4);
+          }, 320);
+        },
+        onToggleSplit: () => this.audio.playSplit(),
+        onSelectPart: (partId) => {
+          this.audio.playSelect();
+          this.speakPart(partId);
+        },
+        onHotspotsUpdate: (hs: ProjectedHotspot[]) => this.updateHotspotsDOM(hs),
+      },
+      AGE_PROFILES[this.ageGroup].tapsToCrack
+    );
+    return this.eggScene;
+  }
+
+  private ensureDailyScene(itemId: ProceduralItemId): DailyItemScene | null {
+    if (!this.runtime) return null;
+    const cached = this.dailySceneCache.get(itemId);
+    if (cached) return cached;
+
+    const scene = new DailyItemScene(this.runtime, itemId, {
+      onStateChange: (s: GenericSceneState) => {
+        const showProg =
+          (itemId === 'orange' && (s.stageIndex === 1 || s.stageIndex === 2)) ||
+          (itemId === 'tooth' && (s.stageIndex === 0 || s.stageIndex === 1));
+        const preserveOverview = s.stageIndex === 0 && this.viewState.selectedPart === ITEM_OVERVIEW_ID;
+        this.viewState = {
+          stageIndex: s.stageIndex,
+          selectedPart: preserveOverview ? ITEM_OVERVIEW_ID : s.selectedPart,
+          xrayMode: s.xrayMode,
+          progressCurrent: s.progressCurrent,
+          progressTotal: s.progressTotal,
+          progressLabel: s.progressLabel,
+          showProgress: showProg && s.progressTotal > 0,
+          showPeelAll: showProg && s.progressTotal > 0,
+          crackLeft: 0,
+          isSplitOpen: s.isSplitOpen,
+        };
+        this.renderState();
+      },
+      onActionSound: (kind, ratio = 0.5) => {
+        if (kind === 'tap') this.audio.playTap(1);
+        else if (kind === 'crack') this.audio.playCrack();
+        else if (kind === 'peel') this.audio.playPeel(ratio);
+        else if (kind === 'membrane') this.audio.playMembrane();
+        else if (kind === 'split') this.audio.playSplit();
+        else if (kind === 'celebrate') this.audio.playCelebrate();
+      },
+      onStageReached: (idx) => this.speakStage(idx),
+      onSelectPart: (partId) => {
+        this.audio.playSelect();
+        this.speakPart(partId);
+      },
+      onHotspotsUpdate: (hs: GenericHotspot[]) => this.updateHotspotsDOM(hs),
+    });
+    this.dailySceneCache.set(itemId, scene);
+    return scene;
+  }
+
+  private ensureRealScanScene(itemId: RealScanItemId): RealScanScene | null {
+    if (!this.runtime) return null;
+    const cached = this.realScanCache.get(itemId);
+    if (cached) return cached;
+
+    const scene = new RealScanScene(this.runtime, itemId, {
+      onStateChange: (s: GenericSceneState) => {
+        const preserveOverview = s.stageIndex === 0 && this.viewState.selectedPart === ITEM_OVERVIEW_ID;
+        this.viewState = {
+          stageIndex: s.stageIndex,
+          selectedPart: preserveOverview ? ITEM_OVERVIEW_ID : s.selectedPart,
+          xrayMode: s.xrayMode,
+          progressCurrent: 0,
+          progressTotal: 0,
+          progressLabel: '',
+          showProgress: false,
+          showPeelAll: false,
+          crackLeft: 0,
+          isSplitOpen: s.isSplitOpen,
+        };
+        this.renderState();
+      },
+      onActionSound: (kind, ratio = 0.5) => {
+        if (kind === 'tap') this.audio.playTap(1);
+        else if (kind === 'crack') this.audio.playCrack();
+        else if (kind === 'peel') this.audio.playPeel(ratio);
+        else if (kind === 'membrane') this.audio.playMembrane();
+        else if (kind === 'split') this.audio.playSplit();
+        else if (kind === 'celebrate') this.audio.playCelebrate();
+      },
+      onStageReached: (idx) => this.speakStage(idx),
+      onSelectPart: (partId) => {
+        this.audio.playSelect();
+        this.speakPart(partId);
+      },
+      onHotspotsUpdate: (hs: GenericHotspot[]) => this.updateHotspotsDOM(hs),
+    });
+    this.realScanCache.set(itemId, scene);
+    return scene;
+  }
+
+  private activateSceneForItem(itemId: ItemId): void {
+    if (!this.runtime) return;
+    this.eggScene?.setActive(false);
+    this.dailySceneCache.forEach((sc) => sc.setActive(false));
+    this.realScanCache.forEach((sc) => sc.setActive(false));
+    this.dailyScene = null;
+    this.realScanScene = null;
+
+    if (itemId === 'egg') {
+      this.ensureEggScene()?.setActive(true);
+    } else if (REAL_SCAN_IDS.has(itemId)) {
+      const target = this.ensureRealScanScene(itemId as RealScanItemId);
+      this.realScanScene = target;
+      target?.setActive(true);
+    } else {
+      const target = this.ensureDailyScene(itemId as ProceduralItemId);
+      this.dailyScene = target;
+      target?.setActive(true);
+    }
+  }
+
+  private performActivePrimaryAction(): void {
+    if (this.currentItemId === 'egg') this.eggScene?.performPrimaryAction();
+    else if (this.realScanScene) this.realScanScene.performPrimaryAction();
+    else this.dailyScene?.performPrimaryAction();
+  }
+
+  private peelAllActive(): void {
+    if (this.currentItemId === 'egg') this.eggScene?.peelAllRemaining();
+    else this.dailyScene?.peelAllRemaining();
+  }
+
+  private resetActiveScene(): void {
+    this.viewState.selectedPart = ITEM_OVERVIEW_ID;
+    if (this.currentItemId === 'egg') this.eggScene?.reset();
+    else if (this.realScanScene) this.realScanScene.reset();
+    else this.dailyScene?.reset();
+    this.renderState();
+  }
+
+  private setActiveXray(enabled: boolean): void {
+    if (this.currentItemId === 'egg') this.eggScene?.setXrayMode(enabled);
+    else if (this.realScanScene) this.realScanScene.setXrayMode(enabled);
+    else this.dailyScene?.setXrayMode(enabled);
+  }
+
+  private jumpActiveStage(idx: number): void {
+    if (idx === 0) {
+      this.viewState.selectedPart = ITEM_OVERVIEW_ID;
+    } else if (this.viewState.selectedPart === ITEM_OVERVIEW_ID) {
+      this.viewState.selectedPart = this.getItem().parts[0].id;
+    }
+    if (this.currentItemId === 'egg') {
+      const stage = STAGE_ORDER[Math.max(0, Math.min(STAGE_ORDER.length - 1, idx))] as EggStage;
+      this.eggScene?.jumpToStage(stage);
+    } else if (this.realScanScene) {
+      this.realScanScene.jumpToStage(idx, false);
+    } else {
+      this.dailyScene?.jumpToStage(idx, false);
+    }
+  }
+
+  private focusActivePart(partId: string): void {
+    this.viewState.selectedPart = partId;
+    if (this.currentItemId === 'egg') this.eggScene?.focusPart(partId as EggPartId);
+    else if (this.realScanScene) this.realScanScene.focusPart(partId, true);
+    else this.dailyScene?.focusPart(partId, true);
+  }
+
+  private rotateActive(dx: number, dy: number): void {
+    this.runtime?.rotateBy(dx, dy);
+  }
+
+  private zoomActive(factor: number): void {
+    this.runtime?.zoomBy(factor);
+  }
+
+  // =========================================================================
+  // 多语言与多语音核心播报逻辑（普通话 / English / 粤语 / 潮汕话亲子原声）
+  // =========================================================================
+  private getStageClipKey(stageIdx: number): string {
+    const item = this.getItem();
+    const stageId = item.stages[stageIdx]?.id ?? item.stages[0].id;
+    return this.currentItemId === 'egg'
+      ? `stage_${this.ageGroup}_${stageId}`
+      : `${this.currentItemId}_stage_${this.ageGroup}_${stageId}`;
+  }
+
+  private getPartClipKey(partId: string): string {
+    return this.currentItemId === 'egg'
+      ? `part_${this.ageGroup}_${partId}`
+      : `${this.currentItemId}_part_${this.ageGroup}_${partId}`;
+  }
+
+  private getNutritionClipKey(): string {
+    return this.currentItemId === 'egg'
+      ? `nutrition_${this.ageGroup}`
+      : `${this.currentItemId}_nutrition_${this.ageGroup}`;
+  }
+
+  private getQuizClipKey(qIdx: number): string {
+    return this.currentItemId === 'egg'
+      ? `quiz_${this.ageGroup}_${qIdx}`
+      : `${this.currentItemId}_quiz_${this.ageGroup}_${qIdx}`;
+  }
+
+  /** 第一步：不管哪种语言，先清晰播报“这个物品叫什么” */
+  private speakItemNameIntro(): void {
+    if (this.language === 'en' || this.language === 'yue') {
+      const lex = MULTILINGUAL_LEXICON[this.currentItemId].item[this.language];
+      this.audio.speak(
+        `${lex.word}. ${lex.sentence}`,
+        this.ageGroup,
+        `lang_${this.language}_${this.currentItemId}_item`,
+        this.language === 'en' ? 'en-US' : 'zh-HK'
+      );
+      return;
+    }
+    if (this.language === 'teochew') {
+      const recKey = `teochew_${this.currentItemId}_item`;
+      if (this.audio.hasCustomRecording(recKey)) {
+        this.audio.speak('', this.ageGroup, recKey);
+      } else {
+        const lex = MULTILINGUAL_LEXICON[this.currentItemId].item.teochew;
+        this.audio.speak(lex.sentence, this.ageGroup, `lang_teochew_${this.currentItemId}_item`, 'zh-CN');
+      }
+      return;
+    }
+
+    const intro = ZH_ITEM_INTROS[this.currentItemId];
+    this.audio.speak(
+      intro.introByAge[this.ageGroup],
+      this.ageGroup,
+      `item_intro_${this.ageGroup}_${this.currentItemId}`,
+      'zh-CN'
+    );
+  }
+
+  private speakStage(stageIdx: number): void {
+    if (stageIdx === 0) {
+      this.speakItemNameIntro();
+      return;
+    }
+    if (this.language === 'en' || this.language === 'yue') {
+      const lex = MULTILINGUAL_LEXICON[this.currentItemId].item[this.language];
+      this.audio.speak(
+        lex.sentence,
+        this.ageGroup,
+        `lang_${this.language}_${this.currentItemId}_item`,
+        this.language === 'en' ? 'en-US' : 'zh-HK'
+      );
+      return;
+    }
+    if (this.language === 'teochew') {
+      const isOverview = this.viewState.selectedPart === ITEM_OVERVIEW_ID;
+      const suffix = isOverview ? 'item' : this.viewState.selectedPart;
+      const recKey = `teochew_${this.currentItemId}_${suffix}`;
+      if (this.audio.hasCustomRecording(recKey)) {
+        this.audio.speak('', this.ageGroup, recKey);
+      } else {
+        const aiKey = isOverview
+          ? `lang_teochew_${this.currentItemId}_item`
+          : `lang_teochew_${this.currentItemId}_part_${this.viewState.selectedPart}`;
+        const lex = MULTILINGUAL_LEXICON[this.currentItemId].item.teochew;
+        this.audio.speak(lex.sentence, this.ageGroup, aiKey, 'zh-CN');
+      }
+      return;
+    }
+
+    const item = this.getItem();
+    const st = item.stages[stageIdx];
+    if (!st) return;
+    this.audio.speak(st.instruction[this.ageGroup].narration, this.ageGroup, this.getStageClipKey(stageIdx), 'zh-CN');
+  }
+
+  private speakPart(partId: string): void {
+    if (partId === ITEM_OVERVIEW_ID) {
+      this.speakItemNameIntro();
+      return;
+    }
+    if (this.language === 'en' || this.language === 'yue') {
+      const lex = MULTILINGUAL_LEXICON[this.currentItemId].parts[partId]?.[this.language];
+      if (lex) {
+        this.audio.speak(
+          `${lex.word}. ${lex.sentence}`,
+          this.ageGroup,
+          `lang_${this.language}_${this.currentItemId}_part_${partId}`,
+          this.language === 'en' ? 'en-US' : 'zh-HK'
+        );
+        return;
+      }
+    }
+    if (this.language === 'teochew') {
+      const recKey = `teochew_${this.currentItemId}_${partId}`;
+      if (this.audio.hasCustomRecording(recKey)) {
+        this.audio.speak('', this.ageGroup, recKey);
+      } else {
+        const lex = MULTILINGUAL_LEXICON[this.currentItemId].parts[partId]?.teochew;
+        this.audio.speak(
+          lex?.sentence ?? '',
+          this.ageGroup,
+          `lang_teochew_${this.currentItemId}_part_${partId}`,
+          'zh-CN'
+        );
+      }
+      return;
+    }
+
+    const part = this.getItem().parts.find((p) => p.id === partId);
+    if (!part) return;
+    this.audio.speak(part.content[this.ageGroup].narration, this.ageGroup, this.getPartClipKey(partId), 'zh-CN');
+  }
+
+  private cancelDialectRecording(): void {
+    if (this.stopDialectRecFn) {
+      void this.stopDialectRecFn();
+      this.stopDialectRecFn = null;
+      this.dialectRecBtnEl.classList.remove('is-recording');
+    }
+  }
+
+  private bindUIEvents(): void {
+    const searchForm = byId<HTMLFormElement>('search-form');
+    const termInput = byId<HTMLInputElement>('term-input');
+    searchForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.handleSearch(termInput.value);
+      document.body.classList.remove('is-mobile-search-open');
+      this.mobileSearchBtnEl.setAttribute('aria-expanded', 'false');
+    });
+
+    this.mobileSearchBtnEl.addEventListener('click', () => {
+      const opening = !document.body.classList.contains('is-mobile-search-open');
+      document.body.classList.toggle('is-mobile-search-open', opening);
+      this.mobileSearchBtnEl.setAttribute('aria-expanded', String(opening));
+    });
+
+    byId<HTMLButtonElement>('btn-back-current').addEventListener('click', () => {
+      this.catalogBannerEl.hidden = true;
+      termInput.value = this.getItem().name;
+      this.audio.playSelect();
+    });
+
+    // 2-10 岁分龄切换
+    document.querySelectorAll<HTMLButtonElement>('[data-age]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.setAgeGroup(btn.dataset.age as AgeGroup);
+      });
+    });
+
+    // 多语言 / 方言教学切换
+    document.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextLang = btn.dataset.lang as LanguageId;
+        this.setLanguage(nextLang);
+      });
+    });
+
+    // 词卡听发音按钮
+    this.langSpeakBtnEl.addEventListener('click', () => {
+      this.speakPart(this.viewState.selectedPart);
+    });
+
+    // 潮汕话亲子原声录制按钮（支持先录物品名称，再录各个构成部位）
+    this.dialectRecBtnEl.addEventListener('click', async () => {
+      const suffix = this.viewState.selectedPart === ITEM_OVERVIEW_ID ? 'item' : this.viewState.selectedPart;
+      const recKey = `teochew_${this.currentItemId}_${suffix}`;
+      if (this.stopDialectRecFn) {
+        const stop = this.stopDialectRecFn;
+        this.stopDialectRecFn = null;
+        this.dialectRecBtnEl.classList.remove('is-recording');
+        const ok = await stop();
+        if (ok) {
+          this.audio.playCelebrate();
+          this.renderLanguageCard();
+          this.audio.speak('', this.ageGroup, recKey);
+        }
+        return;
+      }
+
+      try {
+        this.stopDialectRecFn = await this.audio.startDialectRecording(recKey);
+        this.dialectRecBtnEl.classList.add('is-recording');
+        this.dialectRecBtnEl.textContent = '停止并保存';
+        this.langNoteEl.hidden = false;
+        this.langNoteEl.textContent = '正在录音，请用家里地道潮汕话读出当前词语，再点击“停止并保存”。';
+      } catch (err) {
+        this.langNoteEl.hidden = false;
+        this.langNoteEl.textContent =
+          err instanceof Error ? err.message : '浏览器未授权麦克风（局域网 HTTP 下 iPad 浏览器限制录音，可在 Mac 本机 localhost 录制）。';
+      }
+    });
+
+    // 语音与音效开关
+    const soundBtn = byId<HTMLButtonElement>('btn-sound');
+    soundBtn.addEventListener('click', () => {
+      const nextMuted = !this.audio.isMuted();
+      this.audio.setMuted(nextMuted);
+      soundBtn.classList.toggle('is-active', !nextMuted);
+      soundBtn.setAttribute('aria-pressed', String(!nextMuted));
+      soundBtn.textContent = nextMuted ? '静音' : '语音开';
+    });
+
+    // TV 遥控模式开关
+    const tvBtn = byId<HTMLButtonElement>('btn-tv');
+    tvBtn.addEventListener('click', () => {
+      this.tvMode = !this.tvMode;
+      document.body.classList.toggle('is-tv-mode', this.tvMode);
+      tvBtn.classList.toggle('is-active', this.tvMode);
+      tvBtn.setAttribute('aria-pressed', String(this.tvMode));
+      this.tvDockEl.hidden = !this.tvMode;
+      this.audio.playSelect();
+      this.renderState();
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-tv]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.tv;
+        if (key === 'left') this.rotateActive(-0.36, 0);
+        if (key === 'right') this.rotateActive(0.36, 0);
+        if (key === 'up') this.rotateActive(0, -0.22);
+        if (key === 'down') this.rotateActive(0, 0.22);
+        if (key === 'ok') this.performActivePrimaryAction();
+      });
+    });
+
+    // 土鸡蛋 / 白壳蛋切换
+    document.querySelectorAll<HTMLButtonElement>('[data-variety]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const variety = btn.dataset.variety as ShellVariety;
+        this.eggScene?.setShellVariety(variety);
+        document.querySelectorAll<HTMLButtonElement>('[data-variety]').forEach((b) => {
+          const active = b.dataset.variety === variety;
+          b.classList.toggle('is-active', active);
+          b.setAttribute('aria-pressed', String(active));
+        });
+        this.audio.playSelect();
+      });
+    });
+
+    // 透视与标注开关
+    byId<HTMLButtonElement>('btn-xray').addEventListener('click', () => {
+      this.setActiveXray(!this.viewState.xrayMode);
+      this.audio.playSelect();
+    });
+
+    const labelsBtn = byId<HTMLButtonElement>('btn-labels');
+    labelsBtn.addEventListener('click', () => {
+      this.showLabels = !this.showLabels;
+      labelsBtn.classList.toggle('is-active', this.showLabels);
+      labelsBtn.setAttribute('aria-pressed', String(this.showLabels));
+      if (!this.showLabels) {
+        this.hotspotNodes.forEach((n) => {
+          n.hidden = true;
+        });
+      }
+      this.audio.playSelect();
+    });
+
+    // 底部操作按钮
+    this.primaryCtaEl.addEventListener('click', () => this.performActivePrimaryAction());
+    this.peelAllBtnEl.addEventListener('click', () => this.peelAllActive());
+    byId<HTMLButtonElement>('btn-reset').addEventListener('click', () => {
+      this.resetActiveScene();
+      this.audio.playSelect();
+    });
+
+    // 右侧 Tab 切换
+    document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.switchTab(btn.dataset.tab as 'structure' | 'nutrition' | 'quiz');
+      });
+    });
+
+    // 朗读按钮
+    byId<HTMLButtonElement>('btn-speak').addEventListener('click', () => {
+      if (this.language !== 'zh') {
+        this.speakPart(this.viewState.selectedPart);
+        return;
+      }
+      if (this.activeTab === 'nutrition') {
+        const overview = this.getItem().nutrition[this.ageGroup];
+        this.audio.speak(`${overview.headline}。${overview.dailyTip}`, this.ageGroup, this.getNutritionClipKey(), 'zh-CN');
+        return;
+      }
+      this.speakPart(this.viewState.selectedPart);
+    });
+  }
+
+  private bindSheetAndFullscreen(): void {
+    const setSheet = (open: boolean) => {
+      this.sheetOpen = open;
+      document.body.classList.toggle('is-sheet-open', open);
+      this.sheetBackdropEl.hidden = !open;
+      this.openSheetBtnEl.setAttribute('aria-expanded', String(open));
+      this.infoSheetEl.style.transform = '';
+    };
+
+    this.openSheetBtnEl.addEventListener('click', () => {
+      this.audio.playSelect();
+      setSheet(true);
+    });
+    byId<HTMLButtonElement>('btn-close-sheet').addEventListener('click', () => setSheet(false));
+    this.sheetBackdropEl.addEventListener('click', () => setSheet(false));
+
+    const dragHandle = byId<HTMLDivElement>('sheet-drag-handle');
+    let dragStartY = 0;
+    let dragging = false;
+
+    dragHandle.addEventListener('pointerdown', (e) => {
+      if ((e.target as HTMLElement).closest('button')) return;
+      dragging = true;
+      dragStartY = e.clientY;
+      document.body.classList.add('is-sheet-dragging');
+      dragHandle.setPointerCapture(e.pointerId);
+    });
+    dragHandle.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dy = Math.max(0, e.clientY - dragStartY);
+      this.infoSheetEl.style.transform = `translateY(${dy}px)`;
+    });
+    const finishDrag = (e: PointerEvent) => {
+      if (!dragging) return;
+      dragging = false;
+      document.body.classList.remove('is-sheet-dragging');
+      if (e.clientY - dragStartY > 90) setSheet(false);
+      else this.infoSheetEl.style.transform = '';
+    };
+    dragHandle.addEventListener('pointerup', finishDrag);
+    dragHandle.addEventListener('pointercancel', finishDrag);
+
+    let teaserStartY = 0;
+    this.openSheetBtnEl.addEventListener('pointerdown', (e) => {
+      teaserStartY = e.clientY;
+    });
+    this.openSheetBtnEl.addEventListener('pointerup', (e) => {
+      if (teaserStartY - e.clientY > 28) setSheet(true);
+    });
+
+    const applyImmersive = (enabled: boolean) => {
+      this.immersiveMode = enabled;
+      document.body.classList.toggle('is-immersive', enabled);
+      this.fullscreenBtnEl.classList.toggle('is-active', enabled);
+      this.fullscreenBtnEl.setAttribute('aria-pressed', String(enabled));
+      this.exitFullscreenBtnEl.hidden = !enabled;
+      if (enabled) {
+        setSheet(false);
+        document.body.classList.remove('is-mobile-search-open');
+        const el = document.documentElement;
+        if (el.requestFullscreen && !document.fullscreenElement) {
+          void el.requestFullscreen().catch(() => {});
+        }
+      } else if (document.fullscreenElement && document.exitFullscreen) {
+        void document.exitFullscreen().catch(() => {});
+      }
+    };
+
+    this.fullscreenBtnEl.addEventListener('click', () => {
+      this.audio.playSelect();
+      applyImmersive(!this.immersiveMode);
+    });
+    this.exitFullscreenBtnEl.addEventListener('click', () => {
+      this.audio.playSelect();
+      applyImmersive(false);
+    });
+    document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement && this.immersiveMode) applyImmersive(false);
+    });
+  }
+
+  private bindKeyboardAndTVControls(): void {
+    window.addEventListener('keydown', (e) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+      switch (e.key) {
+        case 'ArrowLeft':
+          e.preventDefault();
+          this.rotateActive(-0.28, 0);
+          break;
+        case 'ArrowRight':
+          e.preventDefault();
+          this.rotateActive(0.28, 0);
+          break;
+        case 'ArrowUp':
+          e.preventDefault();
+          this.rotateActive(0, -0.18);
+          break;
+        case 'ArrowDown':
+          e.preventDefault();
+          this.rotateActive(0, 0.18);
+          break;
+        case ' ':
+        case 'Enter':
+          if (tag !== 'BUTTON') {
+            e.preventDefault();
+            this.performActivePrimaryAction();
+          }
+          break;
+        case 'x':
+        case 'X':
+          this.setActiveXray(!this.viewState.xrayMode);
+          this.audio.playSelect();
+          break;
+        case 'r':
+        case 'R':
+          this.resetActiveScene();
+          this.audio.playSelect();
+          break;
+        case '1':
+          this.setAgeGroup('toddler');
+          break;
+        case '2':
+          this.setAgeGroup('explorer');
+          break;
+        case '3':
+          this.setAgeGroup('scientist');
+          break;
+        case '[':
+        case ']': {
+          const parts = this.getItem().parts;
+          const idx = parts.findIndex((p) => p.id === this.viewState.selectedPart);
+          const dir = e.key === ']' ? 1 : -1;
+          const next = parts[(idx + dir + parts.length) % parts.length];
+          this.focusActivePart(next.id);
+          this.switchTab('structure');
+          break;
+        }
+        case '+':
+        case '=':
+          this.zoomActive(0.88);
+          break;
+        case '-':
+        case '_':
+          this.zoomActive(1.14);
+          break;
+      }
+    });
+  }
+
+  private setAgeGroup(age: AgeGroup): void {
+    this.ageGroup = age;
+    document.querySelectorAll<HTMLButtonElement>('[data-age]').forEach((btn) => {
+      const active = btn.dataset.age === age;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+
+    const profile = AGE_PROFILES[age];
+    this.eggScene?.setTapsToCrack(profile.tapsToCrack);
+
+    this.showLabels = age !== 'toddler';
+    const labelsBtn = byId<HTMLButtonElement>('btn-labels');
+    labelsBtn.classList.toggle('is-active', this.showLabels);
+    labelsBtn.setAttribute('aria-pressed', String(this.showLabels));
+    if (!this.showLabels) {
+      this.hotspotNodes.forEach((n) => {
+        n.hidden = true;
+      });
+    }
+
+    this.audio.playSelect();
+    this.renderAgeContent();
+    this.renderState();
+  }
+
+  private setLanguage(lang: LanguageId): void {
+    this.cancelDialectRecording();
+    this.language = lang;
+    document.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((btn) => {
+      const active = btn.dataset.lang === lang;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    this.audio.playSelect();
+    this.renderState();
+    this.speakPart(this.viewState.selectedPart);
+  }
+
+  private renderLanguageCard(): void {
+    const isOverview = this.viewState.selectedPart === ITEM_OVERVIEW_ID;
+
+    // 所有语言（包含普通话！）在「认识物品名称」阶段都展示醒目的名称 + 拼音/音标词卡
+    if (this.language === 'zh' && !isOverview) {
+      this.langCardEl.hidden = true;
+      return;
+    }
+
+    this.langCardEl.hidden = false;
+    if (this.language === 'zh') {
+      const zh = ZH_ITEM_INTROS[this.currentItemId];
+      this.langWordEl.textContent = zh.word;
+      this.langPhoneticEl.textContent = zh.phonetic;
+      this.langSentenceEl.textContent = zh.introByAge[this.ageGroup];
+      this.dialectRecBtnEl.hidden = true;
+      this.langSpeakBtnEl.hidden = false;
+      this.langSpeakBtnEl.textContent = '读物品名';
+      this.langNoteEl.hidden = true;
+      return;
+    }
+
+    const lexGroup = MULTILINGUAL_LEXICON[this.currentItemId];
+    const partLex = isOverview
+      ? lexGroup.item[this.language]
+      : (lexGroup.parts[this.viewState.selectedPart]?.[this.language] ?? lexGroup.item[this.language]);
+
+    this.langWordEl.textContent = partLex.word;
+    this.langPhoneticEl.textContent = partLex.phonetic;
+    this.langSentenceEl.textContent = partLex.sentence;
+
+    if (this.language === 'teochew') {
+      const suffix = isOverview ? 'item' : this.viewState.selectedPart;
+      const recKey = `teochew_${this.currentItemId}_${suffix}`;
+      const hasRec = this.audio.hasCustomRecording(recKey);
+      this.dialectRecBtnEl.hidden = false;
+      this.dialectRecBtnEl.textContent = hasRec ? '重录原声' : '录家人原声';
+      this.langSpeakBtnEl.hidden = false;
+      this.langSpeakBtnEl.textContent = hasRec ? '播家长原声' : '听潮汕话';
+      this.langNoteEl.hidden = false;
+      this.langNoteEl.textContent = hasRec
+        ? '已覆盖为家庭真实潮汕原声，点击“播家长原声”直接教宝宝！'
+        : '已内置 CSY-Teochew-TTS 开源神经网络潮汕话语音（可直接点击「听潮汕话」试听，也支持随时录制阿公阿嬷原声覆盖）。';
+    } else {
+      this.dialectRecBtnEl.hidden = true;
+      this.langSpeakBtnEl.hidden = false;
+      this.langSpeakBtnEl.textContent = this.language === 'en' ? 'Listen (Ana)' : '听粤语';
+      this.langNoteEl.hidden = true;
+    }
+  }
+
+  private switchTab(tab: 'structure' | 'nutrition' | 'quiz'): void {
+    this.activeTab = tab;
+    document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
+      const active = btn.dataset.tab === tab;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+    byId('tab-structure').hidden = tab !== 'structure';
+    byId('tab-nutrition').hidden = tab !== 'nutrition';
+    byId('tab-quiz').hidden = tab !== 'quiz';
+  }
+
+  private handleSearch(raw: string): void {
+    const { item, query } = findDailyItem(raw);
+    this.audio.playSelect();
+
+    if (item) {
+      this.selectItem(item.id, true);
+      return;
+    }
+
+    // 词库外长尾词条：展示混合 AI 实时 3D 生成管线预览
+    const profile = AGE_PROFILES[this.ageGroup];
+    this.catalogBannerEl.hidden = false;
+    this.catalogTitleEl.textContent = `AI 实时生成管线预览：${query}`;
+    this.catalogDescEl.textContent = `「${query}」暂未收录在本地 5 大精品分层模型（鸡蛋、橘子、核桃、苹果、牙齿）中。正式版将自动调用 3D 生成 API 并按「${profile.range} · ${profile.stageName}」实时生成多语言语音讲解。`;
+    this.catalogLayersEl.textContent = `实时管线：输入「${query}」→ 生成高拟真 3D PBR 模型 → 自动匹配普通话 / 英语 / 粤语 / 方言词卡。`;
+
+    if (window.innerWidth <= 960 && !this.sheetOpen) {
+      document.body.classList.add('is-sheet-open');
+      this.sheetBackdropEl.hidden = false;
+      this.sheetOpen = true;
+    }
+  }
+
+  private renderAgeContent(): void {
+    const profile = AGE_PROFILES[this.ageGroup];
+    const item = this.getItem();
+    this.ageHeadingEl.textContent = `${profile.range} · ${profile.stageName}`;
+    this.ageSubtitleEl.textContent = profile.subtitle;
+
+    for (const part of item.parts) {
+      const name = part.content[this.ageGroup].name;
+      const optBtn = this.partsSelectorEl.querySelector<HTMLButtonElement>(`[data-part-id="${part.id}"]`);
+      if (optBtn) {
+        const label = optBtn.querySelector('.part-opt-label');
+        if (label) label.textContent = name;
+      }
+      const pin = this.hotspotNodes.get(part.id);
+      if (pin) {
+        const label = pin.querySelector('.hotspot-name');
+        if (label) label.textContent = name;
+      }
+    }
+
+    const nutrition = item.nutrition[this.ageGroup];
+    this.nutritionHeadlineEl.textContent = nutrition.headline;
+    this.nutritionDailyTipEl.textContent = nutrition.dailyTip;
+    this.nutritionListEl.innerHTML = '';
+    for (const rowItem of nutrition.highlights) {
+      const row = document.createElement('div');
+      row.className = 'nutrition-row';
+      row.innerHTML = `
+        <div class="nutrition-row-head">
+          <span class="nutrition-row-title">${rowItem.title}</span>
+          <span class="nutrition-row-value">${rowItem.value}</span>
+        </div>
+        <p class="muted-copy">${rowItem.detail}</p>
+      `;
+      this.nutritionListEl.appendChild(row);
+    }
+
+    this.renderQuizzes();
+  }
+
+  private renderQuizzes(): void {
+    const item = this.getItem();
+    const items = item.quizzes[this.ageGroup];
+    this.quizContainerEl.innerHTML = '';
+    items.forEach((quiz, qIdx) => {
+      const key = `${this.currentItemId}:${this.ageGroup}:${qIdx}`;
+      const chosen = this.quizAnswers.get(key);
+
+      const block = document.createElement('div');
+      block.className = 'quiz-item';
+
+      const qTitle = document.createElement('p');
+      qTitle.className = 'quiz-q';
+      qTitle.textContent = `${qIdx + 1}. ${quiz.question}`;
+      block.appendChild(qTitle);
+
+      const optsWrap = document.createElement('div');
+      optsWrap.className = 'quiz-options';
+
+      quiz.options.forEach((optText, oIdx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'quiz-opt';
+        btn.textContent = optText;
+        if (chosen !== undefined) {
+          if (oIdx === quiz.correctIndex) btn.classList.add('is-correct');
+          else if (oIdx === chosen) btn.classList.add('is-wrong');
+        }
+        btn.addEventListener('click', () => {
+          this.quizAnswers.set(key, oIdx);
+          if (oIdx === quiz.correctIndex) {
+            this.audio.playCelebrate();
+            this.audio.speak(quiz.explanation, this.ageGroup, this.getQuizClipKey(qIdx), 'zh-CN');
+          } else {
+            this.audio.playTap(0.7);
+          }
+          this.renderQuizzes();
+        });
+        optsWrap.appendChild(btn);
+      });
+
+      block.appendChild(optsWrap);
+
+      if (chosen !== undefined) {
+        const feedback = document.createElement('p');
+        feedback.className = 'quiz-feedback';
+        feedback.textContent =
+          chosen === quiz.correctIndex ? quiz.explanation : '再想一想，转一转 3D 模型再试一次吧！';
+        block.appendChild(feedback);
+      }
+
+      this.quizContainerEl.appendChild(block);
+    });
+  }
+
+  private renderState(): void {
+    const item = this.getItem();
+    const state = this.viewState;
+    const stageSpec = item.stages[state.stageIndex] ?? item.stages[0];
+    const inst = stageSpec.instruction[this.ageGroup];
+
+    const isOverview = state.selectedPart === ITEM_OVERVIEW_ID;
+    const zhIntro = ZH_ITEM_INTROS[this.currentItemId];
+    const langItemWord =
+      this.language === 'zh'
+        ? `${zhIntro.word}（${zhIntro.phonetic}）`
+        : `${MULTILINGUAL_LEXICON[this.currentItemId].item[this.language].word} · ${zhIntro.word}`;
+
+    // Stage 0 初始阶段，大标题最先醒目教孩子“这个物品叫什么”（随语言同步）
+    this.stageTitleEl.textContent = isOverview ? langItemWord : inst.title;
+    this.stageHintEl.textContent = this.tvMode ? inst.tvHint : inst.hint;
+    this.tvHintEl.textContent = inst.tvHint;
+
+    if (this.currentItemId === 'egg' && state.stageIndex === 1) {
+      this.primaryCtaEl.textContent = `${inst.actionLabel}（还需 ${state.crackLeft} 下）`;
+    } else if (state.stageIndex === 4) {
+      this.primaryCtaEl.textContent = state.isSplitOpen ? `合上${item.name}` : `展开${item.name}剖面`;
+    } else {
+      this.primaryCtaEl.textContent = inst.actionLabel;
+    }
+
+    this.peelProgressEl.hidden = !state.showProgress;
+    this.peelAllBtnEl.hidden = !state.showPeelAll;
+    if (state.showProgress) {
+      const pct = Math.round((state.progressCurrent / Math.max(1, state.progressTotal)) * 100);
+      this.peelProgressTextEl.textContent = state.progressLabel;
+      this.peelFillEl.style.width = `${pct}%`;
+      this.peelAllBtnEl.textContent = this.currentItemId === 'tooth' ? '一键刷净' : '一键剥净';
+    }
+
+    const xrayBtn = byId<HTMLButtonElement>('btn-xray');
+    xrayBtn.classList.toggle('is-active', state.xrayMode);
+    xrayBtn.setAttribute('aria-pressed', String(state.xrayMode));
+
+    this.stageStepperEl.querySelectorAll<HTMLButtonElement>('[data-stage-idx]').forEach((btn) => {
+      const idx = Number(btn.dataset.stageIdx);
+      btn.classList.toggle('is-active', idx === state.stageIndex);
+      btn.classList.toggle('is-completed', idx < state.stageIndex);
+    });
+
+    if (isOverview) {
+      const lex = this.language === 'zh' ? null : MULTILINGUAL_LEXICON[this.currentItemId].item[this.language];
+      this.partTitleEl.textContent = lex ? `${lex.word}（${zhIntro.word}）` : `${zhIntro.word} · ${zhIntro.phonetic}`;
+      this.partNicknameEl.textContent = '第一步：先认识它叫什么，再开始探索内部构成';
+      this.partStructureEl.textContent = zhIntro.lookAndFeel;
+      this.partNutritionEl.textContent = item.nutrition[this.ageGroup].headline + '。' + item.nutrition[this.ageGroup].dailyTip;
+      this.partFunfactEl.textContent = `点下方「${inst.actionLabel}」或点选上方各个部位，就能一步步看清${zhIntro.word}里面的完整构成！`;
+      this.teaserPartNameEl.textContent = lex ? `${lex.word} · ${zhIntro.word}` : `${zhIntro.word}（${zhIntro.phonetic}）`;
+      this.teaserPartSubEl.textContent = '先认识物品名称，再看内部构成';
+    } else {
+      const partObj = item.parts.find((p) => p.id === state.selectedPart) ?? item.parts[0];
+      const partData = partObj.content[this.ageGroup];
+      this.partTitleEl.textContent = partData.name;
+      this.partNicknameEl.textContent = partData.nickname;
+      this.partStructureEl.textContent = partData.structure;
+      this.partNutritionEl.textContent = partData.nutrition;
+      this.partFunfactEl.textContent = partData.funFact;
+      this.teaserPartNameEl.textContent = `${zhIntro.word} · ${partData.name}`;
+      this.teaserPartSubEl.textContent = partData.nickname;
+    }
+
+    this.partsSelectorEl.querySelectorAll<HTMLButtonElement>('.part-option').forEach((btn) => {
+      const active = btn.dataset.partId === state.selectedPart;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+
+    this.renderLanguageCard();
+  }
+
+  private updateHotspotsDOM(hotspots: Array<{ id: string; x: number; y: number; visible: boolean }>): void {
+    if (!this.showLabels) return;
+    const selected = this.viewState.selectedPart;
+    for (const h of hotspots) {
+      const node = this.hotspotNodes.get(h.id);
+      if (!node) continue;
+      node.hidden = !h.visible;
+      if (h.visible) {
+        node.style.left = `${h.x.toFixed(1)}px`;
+        node.style.top = `${h.y.toFixed(1)}px`;
+        node.classList.toggle('is-selected', h.id === selected);
+      }
+    }
+  }
+}
+
+new EarlyEduApp();
