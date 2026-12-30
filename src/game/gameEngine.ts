@@ -7,7 +7,8 @@ import {
 } from '../data/itemsCatalog';
 import { LanguageId, MULTILINGUAL_LEXICON, ZH_ITEM_INTROS } from '../data/languages';
 
-export type GameModeId = 'silhouette' | 'listen' | 'sort';
+export type GameModeId = 'silhouette' | 'listen' | 'sort' | 'rush';
+export type CoreRoundMode = Exclude<GameModeId, 'rush'>;
 
 export interface GameModeMeta {
   id: GameModeId;
@@ -39,17 +40,24 @@ export const GAME_MODES: GameModeMeta[] = [
     icon: '🧺',
     desc: '看看台上的 3D 实物，帮它找到回家的生活大分类吧！',
   },
+  {
+    id: 'rush',
+    label: '60 秒寻宝大闯关',
+    shortLabel: '60秒闯关',
+    icon: '⏱️',
+    desc: '60 秒混合挑战剪影、听音与分类，冲刺日常万物超级博士勋章！',
+  },
 ];
 
-type RealCategoryId = Exclude<ItemCategoryId, 'all'>;
+export type RealCategoryId = Exclude<ItemCategoryId, 'all'>;
 
-const CATEGORY_META: Record<RealCategoryId, { icon: string; desc: string }> = {
+export const CATEGORY_META: Record<RealCategoryId, { icon: string; desc: string }> = {
   fruit: { icon: '🍎', desc: '果园里香甜多汁的新鲜水果' },
   ingredient: { icon: '🥕', desc: '厨房里营养丰富的蔬菜、蛋与坚果' },
   bakery: { icon: '🥐', desc: '烤箱里香喷喷的面包与甜点' },
   science: { icon: '🔬', desc: '帮助观察、测量、计时与安全的科学工具' },
   nature: { icon: '🐚', desc: '森林、花园、运动场与海洋里的自然玩趣' },
-  art: { icon: '🎸', desc: '会唱歌的乐器、国际象棋与手工艺术' },
+  art: { icon: '🎸', desc: '会唱歌的乐器、棋艺、书籍与手工艺术' },
   life: { icon: '🏡', desc: '日常居家好帮手与爱护身体的小知识' },
 };
 
@@ -70,7 +78,9 @@ export interface GameOption {
 
 export interface GameRound {
   roundId: number;
-  mode: GameModeId;
+  /** 实际题型（60 秒闯关模式下会轮流生成 silhouette / listen / sort） */
+  mode: CoreRoundMode;
+  isRushRound: boolean;
   ageGroup: AgeGroup;
   language: LanguageId;
   targetItem: DailyItemDefinition;
@@ -91,23 +101,29 @@ export interface ProgressSnapshot {
   totalCount: number;
   stars: number;
   bestStreak: number;
+  bestRushScore: number;
+  missedCount: number;
 }
 
 interface PersistedProgress {
   exploredIds: string[];
   stars: number;
   bestStreak: number;
+  bestRushScore: number;
+  missedIds: string[];
   quizStarKeys: string[];
 }
 
 const PROGRESS_STORAGE_KEY = 'daily_world_progress_v1';
 
-/** 本地持久化探索图鉴进度、星星徽章与最佳连对纪录（兼容无痕浏览降级） */
+/** 本地持久化探索图鉴进度、星星徽章、60 秒闯关最高分与错词复习本（兼容无痕浏览降级） */
 export class ProgressStore {
   private exploredIds = new Set<string>();
   private quizStarKeys = new Set<string>();
+  private missedIds = new Set<string>();
   private stars = 0;
   private bestStreak = 0;
+  private bestRushScore = 0;
 
   constructor() {
     this.load();
@@ -118,9 +134,15 @@ export class ProgressStore {
       const raw = window.localStorage.getItem(PROGRESS_STORAGE_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw) as Partial<PersistedProgress>;
+      const validIds = new Set(ALL_DAILY_ITEMS.map((it) => it.id));
       if (Array.isArray(parsed.exploredIds)) {
         for (const id of parsed.exploredIds) {
-          if (typeof id === 'string') this.exploredIds.add(id);
+          if (typeof id === 'string' && validIds.has(id)) this.exploredIds.add(id);
+        }
+      }
+      if (Array.isArray(parsed.missedIds)) {
+        for (const id of parsed.missedIds) {
+          if (typeof id === 'string' && validIds.has(id)) this.missedIds.add(id);
         }
       }
       if (Array.isArray(parsed.quizStarKeys)) {
@@ -134,6 +156,9 @@ export class ProgressStore {
       if (typeof parsed.bestStreak === 'number' && Number.isFinite(parsed.bestStreak)) {
         this.bestStreak = Math.max(0, Math.floor(parsed.bestStreak));
       }
+      if (typeof parsed.bestRushScore === 'number' && Number.isFinite(parsed.bestRushScore)) {
+        this.bestRushScore = Math.max(0, Math.floor(parsed.bestRushScore));
+      }
     } catch {
       // 隐私模式下忽略 localStorage 读取错误
     }
@@ -145,6 +170,8 @@ export class ProgressStore {
         exploredIds: Array.from(this.exploredIds),
         stars: this.stars,
         bestStreak: this.bestStreak,
+        bestRushScore: this.bestRushScore,
+        missedIds: Array.from(this.missedIds),
         quizStarKeys: Array.from(this.quizStarKeys),
       };
       window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(payload));
@@ -160,12 +187,46 @@ export class ProgressStore {
     return true;
   }
 
+  public isExplored(itemId: string): boolean {
+    return this.exploredIds.has(itemId);
+  }
+
+  public recordMistake(itemId: string): void {
+    if (!this.missedIds.has(itemId)) {
+      this.missedIds.add(itemId);
+      this.save();
+    }
+  }
+
+  public clearMistake(itemId: string): void {
+    if (this.missedIds.delete(itemId)) {
+      this.save();
+    }
+  }
+
+  public isMissed(itemId: string): boolean {
+    return this.missedIds.has(itemId);
+  }
+
+  public getMissedIds(): string[] {
+    return Array.from(this.missedIds);
+  }
+
   public recordGameWin(streak: number): void {
     this.stars += 1;
     if (streak > this.bestStreak) {
       this.bestStreak = streak;
     }
     this.save();
+  }
+
+  public recordRushScore(score: number): boolean {
+    if (score > this.bestRushScore) {
+      this.bestRushScore = score;
+      this.save();
+      return true;
+    }
+    return false;
   }
 
   public recordQuizStar(quizKey: string): boolean {
@@ -182,8 +243,40 @@ export class ProgressStore {
       totalCount: ALL_DAILY_ITEMS.length,
       stars: this.stars,
       bestStreak: this.bestStreak,
+      bestRushScore: this.bestRushScore,
+      missedCount: this.missedIds.size,
     };
   }
+}
+
+/** 根据 60 秒大闯关答对题数授予儿童鼓励勋章 */
+export function getRushMedal(score: number): { icon: string; title: string; tip: string } {
+  if (score >= 12) {
+    return {
+      icon: '👑',
+      title: '日常万物超级博士',
+      tip: '眼疾手快、观察力与四语反应全部满分，太惊艳啦！',
+    };
+  }
+  if (score >= 7) {
+    return {
+      icon: '🏆',
+      title: '闪电探索小达人',
+      tip: '节奏超稳！继续多认识图鉴里的新宝贝，下一次冲刺 12 题大关！',
+    };
+  }
+  if (score >= 3) {
+    return {
+      icon: '🌟',
+      title: '勇敢好奇观察家',
+      tip: '表现非常棒！每多探索几个 3D 实物，答得就会越来越快！',
+    };
+  }
+  return {
+    icon: '🌱',
+    title: '小小启蒙探险员',
+    tip: '不着急！先去探索图鉴看看各种好玩的 3D 实物，再回来挑战吧！',
+  };
 }
 
 function shuffleArray<T>(arr: readonly T[]): T[] {
@@ -210,13 +303,11 @@ function pickDistractorItems(
 
   const picked: DailyItemDefinition[] = [];
   if (ageGroup === 'toddler') {
-    // 2-4 岁选外形跨度更大的不同分类干扰项，建立清晰轮廓信心
     picked.push(...diffCat.slice(0, count));
   } else if (ageGroup === 'explorer') {
     if (sameCat.length > 0) picked.push(sameCat[0]);
     picked.push(...diffCat.slice(0, count - picked.length));
   } else {
-    // 8-10 岁增加同分类近似物，考验细节轮廓与词汇分辨力
     picked.push(...sameCat.slice(0, Math.min(2, count)));
     picked.push(...diffCat.slice(0, count - picked.length));
   }
@@ -235,17 +326,36 @@ function pickDistractorItems(
 }
 
 let roundSeq = 1;
+const RUSH_SUBMODES: CoreRoundMode[] = ['silhouette', 'listen', 'sort'];
 
-/** 生成一轮适配当前游戏模式、年龄段（2-10 岁）与语言（普/英/粤/潮）的互动题目 */
+/** 生成一轮适配当前游戏模式、年龄段（2-10 岁）与语言（普/英/粤/潮）的互动题目，可选优先抽考错词列表 */
 export function createGameRound(
-  mode: GameModeId,
+  requestedMode: GameModeId,
   ageGroup: AgeGroup,
   language: LanguageId,
-  recentItemIds: string[]
+  recentItemIds: string[],
+  preferItemIds?: string[]
 ): GameRound {
-  const recentSet = new Set(recentItemIds.slice(-12));
-  const pool = ALL_DAILY_ITEMS.filter((it) => !recentSet.has(it.id));
-  const candidates = pool.length > 0 ? pool : ALL_DAILY_ITEMS;
+  const isRushRound = requestedMode === 'rush';
+  const mode: CoreRoundMode = isRushRound
+    ? RUSH_SUBMODES[(roundSeq - 1) % RUSH_SUBMODES.length]
+    : requestedMode;
+
+  const recentSet = new Set(recentItemIds.slice(-14));
+  let candidates: DailyItemDefinition[] = [];
+
+  if (preferItemIds && preferItemIds.length > 0) {
+    const prefSet = new Set(preferItemIds);
+    const prefFresh = ALL_DAILY_ITEMS.filter((it) => prefSet.has(it.id) && !recentSet.has(it.id));
+    const prefAny = ALL_DAILY_ITEMS.filter((it) => prefSet.has(it.id));
+    candidates = prefFresh.length > 0 ? prefFresh : prefAny;
+  }
+
+  if (candidates.length === 0) {
+    const pool = ALL_DAILY_ITEMS.filter((it) => !recentSet.has(it.id));
+    candidates = pool.length > 0 ? pool : ALL_DAILY_ITEMS;
+  }
+
   const targetItem = candidates[Math.floor(Math.random() * candidates.length)];
 
   const optionCount = ageGroup === 'toddler' ? 3 : 4;
@@ -279,6 +389,7 @@ export function createGameRound(
     return {
       roundId: roundSeq++,
       mode,
+      isRushRound,
       ageGroup,
       language,
       targetItem,
@@ -318,7 +429,6 @@ export function createGameRound(
       }
 
       if (ageGroup === 'toddler') {
-        // 2-4 岁低龄：配合真实 3D 模型与外语/方言单词同步认读
         return {
           id: it.id,
           primaryLabel: lex!.word,
@@ -328,7 +438,6 @@ export function createGameRound(
         };
       }
 
-      // 5-10 岁：听外语/方言纯净单词，从中文词卡里选出听懂的物品，答对后揭晓拼写与 3D 实物！
       return {
         id: it.id,
         primaryLabel: zh.word,
@@ -342,6 +451,7 @@ export function createGameRound(
     return {
       roundId: roundSeq++,
       mode,
+      isRushRound,
       ageGroup,
       language,
       targetItem,
@@ -360,7 +470,6 @@ export function createGameRound(
     };
   }
 
-  // mode === 'sort': 生活分类小管家
   const realCategories = ITEM_CATEGORIES.filter((c): c is { id: RealCategoryId; label: string } => c.id !== 'all');
   const correctCat = realCategories.find((c) => c.id === targetItem.categoryId) ?? realCategories[0];
   const otherCats = shuffleArray(realCategories.filter((c) => c.id !== correctCat.id)).slice(0, optionCount - 1);
@@ -376,6 +485,7 @@ export function createGameRound(
   return {
     roundId: roundSeq++,
     mode,
+    isRushRound,
     ageGroup,
     language,
     targetItem,

@@ -55,12 +55,12 @@
             🎮 互动游戏
           </button>
 
-          <div id="progress-badge" class="progress-badge desktop-only" title="累计获得星星与已探索日常万物">
+          <button type="button" id="btn-album" class="progress-badge" title="查看我的 70 种万物探索图鉴与错词巩固本">
             <span aria-hidden="true">⭐</span>
             <strong id="badge-stars">0</strong>
-            <span class="progress-sep" aria-hidden="true">·</span>
-            <span id="badge-explored">1/50</span>
-          </div>
+            <span class="progress-sep desktop-only" aria-hidden="true">·</span>
+            <span id="badge-explored" class="desktop-only">1/70</span>
+          </button>
 
           <div class="segmented" role="radiogroup" aria-label="选择儿童年龄段">
             <button type="button" class="seg-btn" data-age="toddler" aria-pressed="false">2-4岁</button>
@@ -93,7 +93,10 @@
 
             <!-- 游戏模式极简舞台顶部胶囊（保持 3D 剪影/实物视野 100% 干净无剧透） -->
             <div id="game-stage-hud" class="game-stage-hud" hidden>
-              <span id="game-stage-pill" class="game-stage-pill">🌑 3D 影子猜猜乐 · 360° 拖动观察</span>
+              <div class="game-stage-left">
+                <span id="game-stage-pill" class="game-stage-pill">🌑 3D 影子猜猜乐 · 360° 拖动观察</span>
+                <span id="game-timer-pill" class="game-timer-pill" hidden>⏱️ 60s · 答对 0</span>
+              </div>
               <button type="button" id="btn-game-exit-stage" class="game-exit-pill">返回探索</button>
             </div>
 
@@ -296,23 +299,31 @@
                   <span>连对</span>
                   <strong id="game-stat-streak">0</strong>
                 </div>
-                <div class="game-stat-pill">
+                <button type="button" id="btn-game-open-album" class="game-stat-pill game-stat-pill-btn" title="打开探索图鉴与错词本">
                   <span aria-hidden="true">🌍</span>
-                  <span>已探索</span>
-                  <strong id="game-stat-explored">1/50</strong>
-                </div>
+                  <span>图鉴</span>
+                  <strong id="game-stat-explored">1/70</strong>
+                </button>
               </div>
 
               <div class="game-mode-tabs" role="tablist" aria-label="选择互动游戏模式">
                 <button type="button" class="game-mode-btn is-active" data-game-mode="silhouette" aria-pressed="true">
-                  🌑 影子猜猜
+                  🌑 影子
                 </button>
                 <button type="button" class="game-mode-btn" data-game-mode="listen" aria-pressed="false">
-                  🎧 听音认词
+                  🎧 听音
                 </button>
                 <button type="button" class="game-mode-btn" data-game-mode="sort" aria-pressed="false">
-                  🧺 生活分类
+                  🧺 分类
                 </button>
+                <button type="button" class="game-mode-btn" data-game-mode="rush" aria-pressed="false">
+                  ⏱️ 60秒
+                </button>
+              </div>
+
+              <div id="game-review-banner" class="game-review-banner" hidden>
+                <span id="game-review-text">🎯 错词巩固模式：优先抽考待复习物品</span>
+                <button type="button" id="btn-exit-review" class="game-review-exit">恢复全库</button>
               </div>
 
               <div class="lang-bar game-lang-bar">
@@ -324,7 +335,19 @@
                 </div>
               </div>
 
-              <div class="game-prompt-card">
+              <!-- 60 秒大闯关结算勋章卡片 -->
+              <div id="game-rush-summary" class="game-rush-summary" hidden>
+                <div id="rush-medal-icon" class="rush-medal-icon" aria-hidden="true">🏆</div>
+                <h2 id="rush-medal-title" class="rush-medal-title">闪电探索小达人</h2>
+                <p id="rush-score-line" class="rush-score-line">60 秒共答对 0 题 · 历史最高 0 题</p>
+                <p id="rush-medal-tip" class="rush-medal-tip"></p>
+                <div class="rush-summary-actions">
+                  <button type="button" id="btn-rush-restart" class="primary-cta game-next-btn">再来一局 60 秒</button>
+                  <button type="button" id="btn-rush-album" class="secondary-action game-explore-btn">查看我的图鉴</button>
+                </div>
+              </div>
+
+              <div id="game-prompt-card" class="game-prompt-card">
                 <h2 id="game-prompt-title" class="game-prompt-title">转一转 3D 影子，猜猜它是谁？</h2>
                 <p id="game-prompt-sub" class="game-prompt-sub"></p>
                 <div class="game-helper-row">
@@ -347,6 +370,60 @@
           </div>
         </aside>
       </main>
+
+      <!-- 我的万物探索图鉴 & 错词巩固本弹窗 -->
+      <div id="album-modal" class="album-modal" role="dialog" aria-modal="true" aria-labelledby="album-modal-title" hidden>
+        <div id="album-backdrop" class="album-backdrop"></div>
+        <div class="album-dialog">
+          <div class="album-header">
+            <div>
+              <h2 id="album-modal-title" class="album-title">⭐ 我的日常万物探索图鉴</h2>
+              <p id="album-subtitle" class="album-sub">点亮全部 70 种 3D 日常万物，收集星星与成长勋章！</p>
+            </div>
+            <button type="button" id="btn-close-album" class="text-action" aria-label="关闭探索图鉴">关闭</button>
+          </div>
+          <div class="album-body">
+            <div class="album-metrics">
+              <div class="album-metric-card">
+                <strong id="album-stat-stars">0</strong>
+                <span>⭐ 累计星星</span>
+              </div>
+              <div class="album-metric-card">
+                <strong id="album-stat-explored">1/70</strong>
+                <span>🌍 已点亮图鉴</span>
+              </div>
+              <div class="album-metric-card">
+                <strong id="album-stat-rush">0 题</strong>
+                <span>⏱️ 60秒最高</span>
+              </div>
+              <div class="album-metric-card">
+                <strong id="album-stat-missed">0 个</strong>
+                <span>💡 待复习错词</span>
+              </div>
+            </div>
+
+            <div class="album-overall-bar" aria-hidden="true">
+              <div id="album-overall-fill" class="album-overall-fill"></div>
+            </div>
+
+            <div id="album-cat-bars" class="album-cat-bars"></div>
+
+            <div class="album-toolbar">
+              <div class="album-filters" role="tablist" aria-label="筛选图鉴物品">
+                <button type="button" class="album-filter-btn is-active" data-album-filter="all">全部</button>
+                <button type="button" class="album-filter-btn" data-album-filter="unexplored">待发现</button>
+                <button type="button" class="album-filter-btn" data-album-filter="explored">已点亮</button>
+                <button type="button" class="album-filter-btn" data-album-filter="missed">错词复习</button>
+              </div>
+              <button type="button" id="btn-start-review-game" class="speak-btn speak-btn-word" hidden>
+                🎯 专攻错词练习
+              </button>
+            </div>
+
+            <div id="album-grid" class="album-grid"></div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <script type="module" src="/src/main.ts"></script>
