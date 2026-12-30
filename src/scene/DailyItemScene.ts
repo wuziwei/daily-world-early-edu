@@ -2,7 +2,7 @@ import * as THREE from 'three';
 export type ProceduralItemId = 'orange' | 'walnut' | 'tooth';
 import {
   createOrangeTextures,
-  createToothAndStandTextures,
+  createToothTextures,
   createWalnutTextures,
 } from './extraTextures';
 import { SharedStageRuntime } from './sharedRuntime';
@@ -323,7 +323,7 @@ export class DailyItemScene {
 
     if (itemId === 'orange') this.buildOrange();
     else if (itemId === 'walnut') this.buildWalnut();
-    else this.buildTooth(createToothAndStandTextures().enamelNormal);
+    else this.buildTooth();
 
     this.bindPointerEvents();
   }
@@ -333,7 +333,8 @@ export class DailyItemScene {
     this.active = active;
     this.root.visible = active;
     if (active) {
-      const standY = this.itemId === 'orange' ? -0.96 : -1.24;
+      // 无托盘棚拍接影地面：贴合每个程序化实物最底点下方（shadowPlane 位于 standGroup.y - 0.02）
+      const standY = this.itemId === 'orange' ? -0.84 : this.itemId === 'walnut' ? -1.3 : -1.16;
       this.runtime.setStandHeight(standY);
       this.runtime.setActiveTick((dt) => this.tick(dt));
       this.runtime.snapCameraDefault();
@@ -342,7 +343,7 @@ export class DailyItemScene {
   }
 
   // =========================================================================
-  // 1. 重塑级高拟真 3D 蜜橘（扁圆有机油胞轮廓 + 8 瓣厚白海绵可翻剥橘皮 + 真实 10 瓣紧密月牙橘肉 + 细白橘络 + 汁胞与橘籽）
+  // 1. 重塑级高拟真 3D 蜜橘（512px 油胞与蜡质粗糙度贴图 + 8 瓣厚白海绵可翻剥橘皮 + 10 瓣月牙橘肉 + 细白橘络 + 汁胞橘籽）
   // =========================================================================
   private buildOrange(): void {
     const tex = createOrangeTextures();
@@ -350,22 +351,23 @@ export class DailyItemScene {
     const peelOuterMat = new THREE.MeshPhysicalMaterial({
       map: tex.peelAlbedo,
       normalMap: tex.peelNormal,
-      normalScale: new THREE.Vector2(1.25, 1.25),
-      roughness: 0.44,
-      clearcoat: 0.52,
-      clearcoatRoughness: 0.3,
+      normalScale: new THREE.Vector2(1.3, 1.3),
+      roughnessMap: tex.peelRoughness,
+      roughness: 1.0,
+      clearcoat: 0.48,
+      clearcoatRoughness: 0.28,
       sheen: 0.14,
       sheenColor: new THREE.Color(0xfff1d6),
-      transparent: true,
+      transparent: false,
       opacity: 1,
     });
     const peelInnerMat = new THREE.MeshStandardMaterial({
       map: tex.innerAlbedo,
       normalMap: tex.innerNormal,
-      normalScale: new THREE.Vector2(0.9, 0.9),
+      normalScale: new THREE.Vector2(0.95, 0.95),
       roughness: 0.94,
       side: THREE.DoubleSide,
-      transparent: true,
+      transparent: false,
       opacity: 1,
     });
 
@@ -437,7 +439,7 @@ export class DailyItemScene {
     this.interactiveMeshes.push(stub);
     this.root.add(this.orangeStemGroup);
 
-    // 极细腻贴合橘瓣表面的轻纱状白色橘络（彻底替代丑陋粗管子！）
+    // 极细腻贴合橘瓣表面的轻纱状白色橘络
     this.orangePithGroup = new THREE.Group();
     const pithMat = new THREE.MeshStandardMaterial({
       color: 0xfefbf2,
@@ -463,21 +465,19 @@ export class DailyItemScene {
     }
     this.root.add(this.orangePithGroup);
 
-    // 10 瓣精确拼接的真实月牙楔形果瓣（披覆半透明白络 + 晶莹汁胞复合 PBR 纹理）
+    // 10 瓣精确拼接的真实月牙楔形果瓣（披覆 512px 半透明白络 + 晶莹汁胞复合 PBR 纹理）
     const segCount = 10;
     const segSector = (Math.PI * 2) / segCount;
     const segGeo = createCitrusSegmentGeometry(segSector);
     const segMat = new THREE.MeshPhysicalMaterial({
       map: tex.segmentAlbedo,
       normalMap: tex.segmentNormal,
-      normalScale: new THREE.Vector2(1.05, 1.05),
+      normalScale: new THREE.Vector2(1.1, 1.1),
       roughness: 0.28,
-      clearcoat: 0.65,
+      clearcoat: 0.62,
       clearcoatRoughness: 0.22,
       sheen: 0.55,
       sheenColor: new THREE.Color(0xfff9eb),
-      transparent: true,
-      opacity: 0.98,
     });
 
     for (let i = 0; i < segCount; i++) {
@@ -544,7 +544,7 @@ export class DailyItemScene {
   }
 
   // =========================================================================
-  // 2. 重塑级高拟真 3D 核桃（深沟壑立体位移硬木外壳 + 合缝脊 + 分心木 + 双翼连续脑回核桃仁）
+  // 2. 重塑级高拟真 3D 核桃（512px 木质沟壑外壳 + 轮廓贴合真壳壁断口 + 分心木 + 双翼连续脑回核桃仁）
   // =========================================================================
   private buildWalnut(): void {
     const tex = createWalnutTextures();
@@ -552,38 +552,93 @@ export class DailyItemScene {
     const shellOuterMat = new THREE.MeshPhysicalMaterial({
       map: tex.shellAlbedo,
       normalMap: tex.shellNormal,
-      normalScale: new THREE.Vector2(1.55, 1.55),
-      roughness: 0.88,
+      normalScale: new THREE.Vector2(1.65, 1.65),
+      roughnessMap: tex.shellRoughness,
+      roughness: 1.0,
       metalness: 0,
-      transparent: true,
+      transparent: false,
       opacity: 1,
     });
     const shellInnerMat = new THREE.MeshStandardMaterial({
-      color: 0xd9be98,
-      roughness: 0.94,
+      map: tex.shellInnerAlbedo,
+      normalMap: tex.shellInnerNormal,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      roughness: 0.92,
+      side: THREE.BackSide,
+    });
+    const shellRimMat = new THREE.MeshStandardMaterial({
+      map: tex.shellInnerAlbedo,
+      normalMap: tex.shellInnerNormal,
+      color: new THREE.Color(0xd2a878),
+      normalScale: new THREE.Vector2(1.3, 1.3),
+      roughness: 0.9,
       side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 1,
     });
     this.xrayOuterMaterials.push(shellOuterMat);
 
+    const wSeg = 36;
+    const hSeg = 34;
+
+    /** 直接沿半球壳 x=0 子午线边界桥接外轮廓与内轮廓，生成 100% 吻合核桃起伏轮廓的真实木质厚壳壁断口 */
+    const buildContouredShellRim = (outerGeo: THREE.BufferGeometry, innerGeo: THREE.BufferGeometry): THREE.BufferGeometry => {
+      const oPos = outerGeo.attributes.position;
+      const iPos = innerGeo.attributes.position;
+      const stride = wSeg + 1;
+      const ringIdx: number[] = [];
+      for (let iy = 0; iy <= hSeg; iy++) ringIdx.push(iy * stride + 0);
+      for (let iy = hSeg; iy >= 0; iy--) ringIdx.push(iy * stride + wSeg);
+
+      const verts: number[] = [];
+      const uvs: number[] = [];
+      const n = ringIdx.length;
+      for (let k = 0; k < n - 1; k++) {
+        const a = ringIdx[k];
+        const b = ringIdx[k + 1];
+        const v0 = k / (n - 1);
+        const v1 = (k + 1) / (n - 1);
+
+        const ox0 = oPos.getX(a), oy0 = oPos.getY(a), oz0 = oPos.getZ(a);
+        const ox1 = oPos.getX(b), oy1 = oPos.getY(b), oz1 = oPos.getZ(b);
+        const ix0 = iPos.getX(a), iy0 = iPos.getY(a), iz0 = iPos.getZ(a);
+        const ix1 = iPos.getX(b), iy1 = iPos.getY(b), iz1 = iPos.getZ(b);
+
+        verts.push(
+          ox0, oy0, oz0,
+          ox1, oy1, oz1,
+          ix1, iy1, iz1,
+          ox0, oy0, oz0,
+          ix1, iy1, iz1,
+          ix0, iy0, iz0
+        );
+        uvs.push(0, v0 * 4, 0, v1 * 4, 1, v1 * 4, 0, v0 * 4, 1, v1 * 4, 1, v0 * 4);
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.computeVertexNormals();
+      return geo;
+    };
+
     const buildWalnutHalf = (side: -1 | 1): THREE.Group => {
       const grp = new THREE.Group();
-      const phiStart = side === 1 ? -Math.PI / 2 : Math.PI / 2;
-      const outerGeo = new THREE.SphereGeometry(1.14, 32, 32, phiStart, Math.PI);
+      // 修正半球朝向：side=-1 对应 x<=0 左半壳，side=+1 对应 x>=0 右半壳，掰开时内腔自然朝向核桃仁！
+      const phiStart = side === -1 ? -Math.PI / 2 : Math.PI / 2;
+      const outerGeo = new THREE.SphereGeometry(1.14, wSeg, hSeg, phiStart, Math.PI);
       const pos = outerGeo.attributes.position;
       for (let i = 0; i < pos.count; i++) {
         let x = pos.getX(i);
         let y = pos.getY(i);
         let z = pos.getZ(i);
         const topTaper = y > 0 ? 1 - y * 0.19 : 1 - Math.abs(y) * 0.04;
-        // 真实木质深纵沟 + 不规则坑洼轮廓位移
+        // 真实核桃木质深纵沟 + 不规则天然坑洼轮廓
         const furrows =
           1 +
-          Math.sin(y * 8.5 + z * 6.2) * 0.042 +
-          Math.cos(x * 11.0 - y * 7.8) * 0.032 -
-          Math.abs(Math.sin(z * 13.5 + y * 9.1)) * 0.028;
-        const seamBoost = Math.exp(-x * x * 20) * 0.085;
+          Math.sin(y * 8.5 + z * 6.2) * 0.04 +
+          Math.cos(x * 11.0 - y * 7.8) * 0.03 -
+          Math.abs(Math.sin(z * 13.5 + y * 9.1)) * 0.026;
+        // 沿合缝线自然凸起的薄木质合缝脊
+        const seamBoost = Math.exp(-x * x * 28) * 0.068;
         x = x * 0.93 * topTaper * furrows;
         y = y * 1.14 * furrows;
         z = z * (0.97 * topTaper * furrows + seamBoost);
@@ -592,7 +647,7 @@ export class DailyItemScene {
       outerGeo.computeVertexNormals();
 
       const innerGeo = outerGeo.clone();
-      innerGeo.scale(0.87, 0.88, 0.88);
+      innerGeo.scale(0.875, 0.89, 0.885);
 
       const outerMesh = new THREE.Mesh(outerGeo, shellOuterMat);
       outerMesh.castShadow = true;
@@ -600,13 +655,13 @@ export class DailyItemScene {
       outerMesh.userData = { partId: 'huskShell' };
 
       const innerMesh = new THREE.Mesh(innerGeo, shellInnerMat);
+      innerMesh.receiveShadow = true;
       innerMesh.userData = { partId: 'huskShell' };
 
-      const rimGeo = new THREE.TorusGeometry(0.98, 0.056, 10, 44);
-      rimGeo.scale(0.95, 1.12, 1.0);
-      rimGeo.rotateY(Math.PI / 2);
-      const rimMesh = new THREE.Mesh(rimGeo, new THREE.MeshStandardMaterial({ color: 0xa47448, roughness: 0.9 }));
-      rimMesh.position.x = side * 0.025;
+      // 轮廓 100% 吻合的真实核桃壳厚壁断口（彻底替代笨重假圆环）
+      const rimGeo = buildContouredShellRim(outerGeo, innerGeo);
+      const rimMesh = new THREE.Mesh(rimGeo, shellRimMat);
+      rimMesh.receiveShadow = true;
       rimMesh.userData = { partId: 'seam' };
 
       grp.add(outerMesh, innerMesh, rimMesh);
@@ -636,19 +691,20 @@ export class DailyItemScene {
     this.interactiveMeshes.push(this.walnutSeptum);
     this.root.add(this.walnutSeptum);
 
-    // 真实连续蝴蝶双翼脑回褶皱 3D 核桃仁（告别圆球拼凑）
+    // 真实连续蝴蝶双翼脑回褶皱 3D 核桃仁（512px 琥珀种皮与油脂微光粗糙度贴图）
     this.walnutKernelGroup = new THREE.Group();
     const kernelMat = new THREE.MeshPhysicalMaterial({
       map: tex.kernelAlbedo,
       normalMap: tex.kernelNormal,
-      normalScale: new THREE.Vector2(1.65, 1.65),
-      roughness: 0.64,
-      clearcoat: 0.14,
-      clearcoatRoughness: 0.56,
+      normalScale: new THREE.Vector2(1.75, 1.75),
+      roughnessMap: tex.kernelRoughness,
+      roughness: 1.0,
+      clearcoat: 0.12,
+      clearcoatRoughness: 0.58,
     });
 
     const buildBrainWing = (side: -1 | 1): THREE.Mesh => {
-      const geo = new THREE.SphereGeometry(0.68, 36, 30);
+      const geo = new THREE.SphereGeometry(0.68, 38, 32);
       const pos = geo.attributes.position;
       for (let i = 0; i < pos.count; i++) {
         let x = pos.getX(i);
@@ -662,10 +718,10 @@ export class DailyItemScene {
           Math.cos(x * 13.0 - y * 8.2) * 0.075 -
           Math.abs(Math.sin(y * 15.0 + x * 11.0)) * 0.045;
         // 内侧靠分心木一侧略扁平
-        if (x * side < 0) x *= 0.45;
-        x = x * 0.62 * waist * gyri + side * 0.24;
+        if (x * side < 0) x *= 0.52;
+        x = x * 0.68 * waist * gyri + side * 0.19;
         y = y * 1.12 * gyri;
-        z = z * 0.78 * waist * gyri;
+        z = z * 0.82 * waist * gyri;
         pos.setXYZ(i, x, y, z);
       }
       geo.computeVertexNormals();
@@ -678,8 +734,17 @@ export class DailyItemScene {
 
     const leftWing = buildBrainWing(-1);
     const rightWing = buildBrainWing(1);
-    this.walnutKernelGroup.add(leftWing, rightWing);
-    this.interactiveMeshes.push(leftWing, rightWing);
+    // 蝴蝶双翼中央连接桥，还原真实完整核桃仁的连体结构
+    const bridgeGeo = new THREE.SphereGeometry(0.24, 18, 14);
+    bridgeGeo.scale(1.15, 0.85, 0.95);
+    const bridgeMesh = new THREE.Mesh(bridgeGeo, kernelMat);
+    bridgeMesh.position.set(0, 0.04, 0);
+    bridgeMesh.castShadow = true;
+    bridgeMesh.receiveShadow = true;
+    bridgeMesh.userData = { partId: 'kernel' };
+
+    this.walnutKernelGroup.add(leftWing, rightWing, bridgeMesh);
+    this.interactiveMeshes.push(leftWing, rightWing, bridgeMesh);
     this.root.add(this.walnutKernelGroup);
 
     this.partAnchors.set('huskShell', new THREE.Vector3(1.12, 0.25, 0.25));
@@ -690,127 +755,340 @@ export class DailyItemScene {
   }
 
   // =========================================================================
-  // 3. 重塑级高拟真 3D 磨牙（自然波浪贴合牙龈袖口 + 四尖咬合窝沟 + 可刷菌斑 + 三层解剖纵切面）
+  // 3. 重塑级高拟真 3D 磨牙（珍珠象牙釉质 + 点彩波浪牙龈 + 四尖咬合窝沟 + 100% 轮廓吻合三层解剖纵剖面）
   // =========================================================================
-  private buildTooth(enamelNormal: THREE.Texture): void {
+  private buildTooth(): void {
+    const tex = createToothTextures();
+
     const enamelMat = new THREE.MeshPhysicalMaterial({
-      color: 0xfbf9f3,
-      normalMap: enamelNormal,
-      normalScale: new THREE.Vector2(0.35, 0.35),
+      map: tex.enamelAlbedo,
+      normalMap: tex.enamelNormal,
+      normalScale: new THREE.Vector2(0.42, 0.42),
       roughness: 0.14,
-      clearcoat: 0.96,
-      clearcoatRoughness: 0.07,
-      sheen: 0.25,
+      clearcoat: 0.94,
+      clearcoatRoughness: 0.08,
+      sheen: 0.22,
       sheenColor: new THREE.Color(0xffffff),
-      transparent: true,
+      transparent: false,
       opacity: 1,
     });
-    const dentinMat = new THREE.MeshPhysicalMaterial({
-      color: 0xf3df9e,
-      roughness: 0.46,
-      clearcoat: 0.22,
-      transparent: true,
-      opacity: 1,
+    const enamelSectionMat = new THREE.MeshPhysicalMaterial({
+      color: 0xf9f7f2,
+      normalMap: tex.enamelNormal,
+      normalScale: new THREE.Vector2(0.25, 0.25),
+      roughness: 0.18,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.12,
+      side: THREE.DoubleSide,
+    });
+    const dentinCutMat = new THREE.MeshPhysicalMaterial({
+      map: tex.dentinCutAlbedo,
+      normalMap: tex.dentinCutNormal,
+      normalScale: new THREE.Vector2(0.52, 0.52),
+      roughness: 0.42,
+      clearcoat: 0.24,
+      clearcoatRoughness: 0.32,
+      side: THREE.DoubleSide,
     });
     const pulpMat = new THREE.MeshPhysicalMaterial({
       color: 0xe11d48,
       emissive: new THREE.Color(0x9f1239),
-      emissiveIntensity: 0.18,
-      roughness: 0.3,
-      clearcoat: 0.68,
+      emissiveIntensity: 0.16,
+      roughness: 0.28,
+      clearcoat: 0.72,
     });
     const gumMat = new THREE.MeshPhysicalMaterial({
-      color: 0xf08ca8,
-      roughness: 0.32,
-      clearcoat: 0.68,
-      clearcoatRoughness: 0.22,
-      transparent: true,
-      opacity: 0.95,
+      map: tex.gumAlbedo,
+      normalMap: tex.gumNormal,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughness: 0.34,
+      clearcoat: 0.62,
+      clearcoatRoughness: 0.24,
+      transparent: false,
+      opacity: 1,
+      side: THREE.DoubleSide,
     });
-    const rootMat = new THREE.MeshStandardMaterial({ color: 0xeee5cd, roughness: 0.56, transparent: true, opacity: 1 });
+    const rootMat = new THREE.MeshStandardMaterial({ color: 0xece1c7, roughness: 0.56 });
     this.xrayOuterMaterials.push(enamelMat, gumMat);
 
-    const createCrownHalf = (isFront: boolean, scale = 1.0): THREE.BufferGeometry => {
-      const geo = new THREE.SphereGeometry(0.88 * scale, 32, 26, isFront ? 0 : Math.PI, Math.PI);
+    const crownWSeg = 36;
+    const crownHSeg = 28;
+
+    const deformCrownPoint = (x0: number, y0: number, z0: number): [number, number, number] => {
+      const neck = y0 < 0 ? 1 + y0 * 0.28 : 1;
+      const x = x0 * 1.12 * neck;
+      const z = z0 * 0.96 * neck;
+      let y = y0;
+      if (y0 > 0.12) {
+        // 真实磨牙四尖咬合丘 + 中央窝沟 + 近远中边缘嵴（保证 z=0 纵剖轮廓清晰呈现双磨牙尖与窝沟！）
+        const cx = Math.abs(x) - 0.44;
+        const cz = Math.abs(z) - 0.34;
+        const fourCusps = Math.exp(-(cx * cx * 5.2 + cz * cz * 5.6)) * 0.22;
+        const sectionCusps = Math.exp(-(cx * cx * 5.8)) * Math.exp(-(z * z * 2.2)) * 0.14;
+        const centralFissure = Math.exp(-(x * x * 13)) * 0.13 + Math.exp(-(z * z * 13)) * 0.05;
+        y = y0 * 0.84 + fourCusps + sectionCusps - centralFissure;
+      } else {
+        y = y0 * 0.72;
+      }
+      return [x, y + 0.56, z];
+    };
+
+    const createCrownHalf = (isFront: boolean): THREE.BufferGeometry => {
+      const geo = new THREE.SphereGeometry(0.88, crownWSeg, crownHSeg, isFront ? 0 : Math.PI, Math.PI);
       const pos = geo.attributes.position;
       for (let i = 0; i < pos.count; i++) {
-        let x = pos.getX(i);
-        let y = pos.getY(i);
-        let z = pos.getZ(i);
-        const neck = y < 0 ? 1 + y * 0.28 : 1;
-        x *= 1.12 * neck;
-        z *= 0.96 * neck;
-        if (y > 0.15) {
-          const cusp = Math.abs(Math.sin(x * 2.15)) * Math.abs(Math.sin(z * 2.35)) * 0.26;
-          const fissure = Math.exp(-(x * x * 12)) * 0.14 + Math.exp(-(z * z * 12)) * 0.14;
-          y = y * 0.84 + cusp - fissure;
-        } else {
-          y *= 0.72;
-        }
-        pos.setXYZ(i, x, y + 0.56, z);
+        const [x, y, z] = deformCrownPoint(pos.getX(i), pos.getY(i), pos.getZ(i));
+        pos.setXYZ(i, x, y, z);
       }
       geo.computeVertexNormals();
       return geo;
     };
 
-    /** 自然波浪贴合牙颈的真实解剖牙龈袖口（告别圆环游泳圈） */
+    /**
+     * 基于 z=0 处牙冠精确边界点，构建 100% 严丝合缝的解剖纵剖面：
+     * - 外圈珍珠白牙釉质护甲带（咬合面最厚、向牙颈部自然收薄，严格贴合牙冠外轮廓！）
+     * - 内芯 512px 放射状牙本质小管纵剖面（严格填满牙釉质内缘）
+     */
+    const buildAnatomicalCrownCap = (crownGeo: THREE.BufferGeometry, zOffset: number): THREE.Group => {
+      const grp = new THREE.Group();
+      const pos = crownGeo.attributes.position;
+      const stride = crownWSeg + 1;
+
+      // 提取 z=0 完整闭合轮廓环（逆时针沿牙冠外缘一周）
+      const outerPts: Array<[number, number]> = [];
+      for (let iy = 0; iy <= crownHSeg; iy++) {
+        const idx = iy * stride + 0;
+        outerPts.push([pos.getX(idx), pos.getY(idx)]);
+      }
+      for (let iy = crownHSeg - 1; iy >= 1; iy--) {
+        const idx = iy * stride + crownWSeg;
+        outerPts.push([pos.getX(idx), pos.getY(idx)]);
+      }
+
+      // 依真实口腔解剖规律计算内圈釉牙本质界（DEJ）：顶部咀嚼尖釉质最厚(~0.16)，牙颈部收薄至 ~0.03
+      const centerX = 0;
+      const centerY = 0.36;
+      const innerPts: Array<[number, number]> = outerPts.map(([ox, oy]) => {
+        const dx = ox - centerX;
+        const dy = oy - centerY;
+        const len = Math.hypot(dx, dy) || 1;
+        const crownRatio = THREE.MathUtils.clamp((oy - 0.0) / 1.15, 0, 1);
+        const thickness = 0.032 + Math.pow(crownRatio, 0.72) * 0.145;
+        const shrink = Math.max(0.18, len - thickness) / len;
+        return [centerX + dx * shrink, centerY + dy * shrink];
+      });
+
+      // 1. 外圈珍珠白牙釉质断面带（直接共享 outerPts 与 innerPts，零缝隙、零外溢）
+      const bandVerts: number[] = [];
+      const bandUVs: number[] = [];
+      const n = outerPts.length;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const [ox0, oy0] = outerPts[i];
+        const [ox1, oy1] = outerPts[j];
+        const [ix0, iy0] = innerPts[i];
+        const [ix1, iy1] = innerPts[j];
+        bandVerts.push(
+          ox0, oy0, zOffset,
+          ox1, oy1, zOffset,
+          ix1, iy1, zOffset,
+          ox0, oy0, zOffset,
+          ix1, iy1, zOffset,
+          ix0, iy0, zOffset
+        );
+        const u0 = i / n;
+        const u1 = (i + 1) / n;
+        bandUVs.push(0, u0, 0, u1, 1, u1, 0, u0, 1, u1, 1, u0);
+      }
+      const bandGeo = new THREE.BufferGeometry();
+      bandGeo.setAttribute('position', new THREE.Float32BufferAttribute(bandVerts, 3));
+      bandGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bandUVs, 2));
+      bandGeo.computeVertexNormals();
+      const bandMesh = new THREE.Mesh(bandGeo, enamelSectionMat);
+      bandMesh.userData = { partId: 'enamel' };
+
+      // 2. 内芯牙本质放射小管剖面（由 innerPts 精确三角化，UV 映射至 512px 放射小管纹理）
+      const dentinShape = new THREE.Shape();
+      innerPts.forEach(([x, y], idx) => {
+        if (idx === 0) dentinShape.moveTo(x, y);
+        else dentinShape.lineTo(x, y);
+      });
+      dentinShape.closePath();
+
+      const dentinGeo = new THREE.ShapeGeometry(dentinShape, 1);
+      dentinGeo.computeBoundingBox();
+      const dBox = dentinGeo.boundingBox!;
+      const dW = Math.max(0.01, dBox.max.x - dBox.min.x);
+      const dH = Math.max(0.01, dBox.max.y - dBox.min.y);
+      const dPos = dentinGeo.attributes.position;
+      const dUv = dentinGeo.attributes.uv;
+      for (let i = 0; i < dPos.count; i++) {
+        dPos.setZ(i, zOffset);
+        dUv.setXY(i, (dPos.getX(i) - dBox.min.x) / dW, (dPos.getY(i) - dBox.min.y) / dH);
+      }
+      dPos.needsUpdate = true;
+      dUv.needsUpdate = true;
+      dentinGeo.computeVertexNormals();
+
+      const dentinMesh = new THREE.Mesh(dentinGeo, dentinCutMat);
+      dentinMesh.userData = { partId: 'dentin' };
+
+      grp.add(bandMesh, dentinMesh);
+      this.interactiveMeshes.push(bandMesh, dentinMesh);
+      return grp;
+    };
+
+    /** 自然波浪贴合牙颈的实心厚壁解剖牙龈袖口（带闭合 z=0 剖切软组织断面，绝不空心！） */
     const createScallopedGumHalf = (isFront: boolean): THREE.BufferGeometry => {
-      const geo = new THREE.CylinderGeometry(0.84, 1.06, 0.54, 32, 12, false, isFront ? -Math.PI / 2 : Math.PI / 2, Math.PI);
-      const pos = geo.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        let x = pos.getX(i);
-        let y = pos.getY(i);
-        let z = pos.getZ(i);
-        const angle = Math.atan2(z, x);
-        // 牙龈颈缘呈自然解剖波浪（正中微凹、邻面龈乳头微高）
-        const scallop = Math.cos(angle * 2) * 0.085;
-        const bulge = Math.sin(((y + 0.27) / 0.54) * Math.PI) * 0.07;
-        x = x * (1.06 + bulge);
-        z = z * (0.94 + bulge);
-        if (y > 0.15) y += scallop;
-        pos.setXYZ(i, x, y - 0.16, z);
+      const uSeg = 32;
+      const vSeg = 12;
+      const startAng = isFront ? 0 : Math.PI;
+      const sampleGum = (u: number, v: number, isInner: boolean): [number, number, number] => {
+        const ang = startAng + u * Math.PI; // isFront: 0..PI (z>=0), back: PI..2PI (z<=0)
+        const baseY = 0.27 - v * 0.54; // top +0.27 -> bottom -0.27
+        const scallop = v < 0.3 ? Math.cos(ang * 2) * 0.085 * (1 - v / 0.3) : 0;
+        const bulge = Math.sin(v * Math.PI) * 0.075;
+        const baseRad = isInner ? 0.56 + v * 0.1 : 0.84 + v * 0.22;
+        const rx = baseRad * (1.06 + (isInner ? 0 : bulge));
+        const rz = baseRad * (0.94 + (isInner ? 0 : bulge));
+        return [Math.cos(ang) * rx, baseY + scallop - 0.16, Math.sin(ang) * rz];
+      };
+
+      const verts: number[] = [];
+      const uvs: number[] = [];
+      const pushQuad = (
+        a: [number, number, number],
+        b: [number, number, number],
+        c: [number, number, number],
+        d: [number, number, number],
+        ua: [number, number],
+        ub: [number, number],
+        uc: [number, number],
+        ud: [number, number]
+      ) => {
+        verts.push(...a, ...b, ...c, ...a, ...c, ...d);
+        uvs.push(...ua, ...ub, ...uc, ...ua, ...uc, ...ud);
+      };
+
+      // 外壁与内壁
+      for (let iv = 0; iv < vSeg; iv++) {
+        const v0 = iv / vSeg;
+        const v1 = (iv + 1) / vSeg;
+        for (let iu = 0; iu < uSeg; iu++) {
+          const u0 = iu / uSeg;
+          const u1 = (iu + 1) / uSeg;
+          pushQuad(
+            sampleGum(u0, v0, false),
+            sampleGum(u1, v0, false),
+            sampleGum(u1, v1, false),
+            sampleGum(u0, v1, false),
+            [u0, v0],
+            [u1, v0],
+            [u1, v1],
+            [u0, v1]
+          );
+          pushQuad(
+            sampleGum(u0, v0, true),
+            sampleGum(u0, v1, true),
+            sampleGum(u1, v1, true),
+            sampleGum(u1, v0, true),
+            [u0, v0],
+            [u0, v1],
+            [u1, v1],
+            [u1, v0]
+          );
+        }
       }
+      // 顶部龈缘封口 + 底部封口
+      for (let iu = 0; iu < uSeg; iu++) {
+        const u0 = iu / uSeg;
+        const u1 = (iu + 1) / uSeg;
+        pushQuad(
+          sampleGum(u0, 0, true),
+          sampleGum(u1, 0, true),
+          sampleGum(u1, 0, false),
+          sampleGum(u0, 0, false),
+          [u0, 0],
+          [u1, 0],
+          [u1, 0.2],
+          [u0, 0.2]
+        );
+        pushQuad(
+          sampleGum(u0, 1, false),
+          sampleGum(u1, 1, false),
+          sampleGum(u1, 1, true),
+          sampleGum(u0, 1, true),
+          [u0, 0.8],
+          [u1, 0.8],
+          [u1, 1],
+          [u0, 1]
+        );
+      }
+      // 左右两侧 z=0 剖切厚断面封口
+      for (let iv = 0; iv < vSeg; iv++) {
+        const v0 = iv / vSeg;
+        const v1 = (iv + 1) / vSeg;
+        pushQuad(
+          sampleGum(0, v0, false),
+          sampleGum(0, v1, false),
+          sampleGum(0, v1, true),
+          sampleGum(0, v0, true),
+          [0, v0],
+          [0, v1],
+          [0.3, v1],
+          [0.3, v0]
+        );
+        pushQuad(
+          sampleGum(1, v0, true),
+          sampleGum(1, v1, true),
+          sampleGum(1, v1, false),
+          sampleGum(1, v0, false),
+          [0.7, v0],
+          [0.7, v1],
+          [1, v1],
+          [1, v0]
+        );
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
       geo.computeVertexNormals();
       return geo;
     };
 
-    const backCrown = new THREE.Mesh(createCrownHalf(false, 1.0), enamelMat);
+    const backCrownGeo = createCrownHalf(false);
+    const backCrown = new THREE.Mesh(backCrownGeo, enamelMat);
     backCrown.castShadow = true;
     backCrown.receiveShadow = true;
     backCrown.userData = { partId: 'enamel' };
     this.root.add(backCrown);
     this.interactiveMeshes.push(backCrown);
 
-    const dentinBack = new THREE.Mesh(createCrownHalf(false, 0.84), dentinMat);
-    dentinBack.position.y = -0.02;
-    dentinBack.userData = { partId: 'dentin' };
-    const dentinFace = new THREE.Mesh(
-      new THREE.CircleGeometry(0.74, 36),
-      new THREE.MeshStandardMaterial({ color: 0xf4e3a8, roughness: 0.55, side: THREE.DoubleSide })
-    );
-    dentinFace.position.set(0, 0.45, 0.002);
-    dentinFace.scale.set(1.06, 0.84, 1);
-    dentinFace.userData = { partId: 'dentin' };
-    this.root.add(dentinBack, dentinFace);
-    this.interactiveMeshes.push(dentinBack, dentinFace);
+    // 后半牙冠的 100% 轮廓吻合解剖切面（牙釉质白边 + 牙本质小管芯）
+    const backCap = buildAnatomicalCrownCap(backCrownGeo, 0.002);
+    this.root.add(backCap);
 
+    // 前半可滑开牙冠 + 配套背面解剖封口（滑开后也是实心精美解剖半牙，绝不空壳！）
     this.toothFrontCrown = new THREE.Group();
-    const frontCrownMesh = new THREE.Mesh(createCrownHalf(true, 1.0), enamelMat);
+    const frontCrownGeo = createCrownHalf(true);
+    const frontCrownMesh = new THREE.Mesh(frontCrownGeo, enamelMat);
     frontCrownMesh.castShadow = true;
     frontCrownMesh.receiveShadow = true;
     frontCrownMesh.userData = { partId: 'enamel' };
-    this.toothFrontCrown.add(frontCrownMesh);
+    const frontCap = buildAnatomicalCrownCap(frontCrownGeo, -0.002);
+    this.toothFrontCrown.add(frontCrownMesh, frontCap);
     this.interactiveMeshes.push(frontCrownMesh);
     this.root.add(this.toothFrontCrown);
 
     const plaqueMat = new THREE.MeshStandardMaterial({ color: 0xd9a426, roughness: 0.78 });
     const plaquePos: Array<[number, number, number, number]> = [
-      [-0.22, 1.14, 0.14, 0.14],
-      [0.24, 1.13, 0.18, 0.13],
-      [0.0, 1.11, 0.02, 0.15],
-      [-0.18, 1.13, -0.18, 0.13],
-      [0.2, 1.12, -0.16, 0.14],
-      [0.04, 0.36, 0.72, 0.15],
+      [-0.22, 1.18, 0.14, 0.14],
+      [0.24, 1.17, 0.18, 0.13],
+      [0.0, 1.14, 0.02, 0.15],
+      [-0.18, 1.17, -0.18, 0.13],
+      [0.2, 1.16, -0.16, 0.14],
+      [0.04, 0.36, 0.74, 0.15],
     ];
     this.state.progressTotal = plaquePos.length;
     plaquePos.forEach(([px, py, pz, r], idx) => {
@@ -825,20 +1103,20 @@ export class DailyItemScene {
     });
 
     this.toothPulpGroup = new THREE.Group();
-    const pulpChamber = new THREE.Mesh(new THREE.SphereGeometry(0.28, 20, 16), pulpMat);
-    pulpChamber.position.set(0, 0.44, 0.04);
-    pulpChamber.scale.set(1.22, 0.85, 0.55);
+    const pulpChamber = new THREE.Mesh(new THREE.SphereGeometry(0.27, 22, 18), pulpMat);
+    pulpChamber.position.set(0, 0.48, 0.032);
+    pulpChamber.scale.set(1.26, 0.86, 0.42);
     pulpChamber.userData = { partId: 'pulp' };
 
     const leftCanal = new THREE.Mesh(
       new THREE.TubeGeometry(
         new THREE.CatmullRomCurve3([
-          new THREE.Vector3(-0.18, 0.36, 0.03),
+          new THREE.Vector3(-0.18, 0.4, 0.03),
           new THREE.Vector3(-0.32, -0.25, 0.02),
           new THREE.Vector3(-0.42, -0.96, 0),
         ]),
         18,
-        0.055,
+        0.052,
         10,
         false
       ),
@@ -847,12 +1125,12 @@ export class DailyItemScene {
     const rightCanal = new THREE.Mesh(
       new THREE.TubeGeometry(
         new THREE.CatmullRomCurve3([
-          new THREE.Vector3(0.18, 0.36, 0.03),
+          new THREE.Vector3(0.18, 0.4, 0.03),
           new THREE.Vector3(0.32, -0.25, 0.02),
           new THREE.Vector3(0.42, -0.96, 0),
         ]),
         18,
-        0.055,
+        0.052,
         10,
         false
       ),
@@ -1127,8 +1405,14 @@ export class DailyItemScene {
       p.pivot.position.set(0, -0.78, 0);
       p.pivot.rotation.set(0, 0, 0);
       const mats = p.mesh.material as THREE.MeshPhysicalMaterial[];
+      mats[0].transparent = this.state.xrayMode;
       mats[0].opacity = this.state.xrayMode ? 0.24 : 1;
+      mats[0].depthWrite = !this.state.xrayMode;
+      mats[0].needsUpdate = true;
+      mats[1].transparent = this.state.xrayMode;
       mats[1].opacity = this.state.xrayMode ? 0.18 : 1;
+      mats[1].depthWrite = !this.state.xrayMode;
+      mats[1].needsUpdate = true;
     });
     if (this.orangeJuiceGroup) this.orangeJuiceGroup.visible = false;
     this.state.progressCurrent = 0;
@@ -1145,6 +1429,7 @@ export class DailyItemScene {
   public setXrayMode(enabled: boolean): void {
     this.state.xrayMode = enabled;
     for (const mat of this.xrayOuterMaterials) {
+      mat.transparent = enabled;
       mat.opacity = enabled ? 0.24 : 1.0;
       mat.depthWrite = !enabled;
       mat.needsUpdate = true;
@@ -1301,6 +1586,12 @@ export class DailyItemScene {
             p.pivot.position.set(Math.cos(p.angle) * e * 0.9, -0.78 - e * 0.65, Math.sin(p.angle) * e * 0.9);
             const fade = Math.max(0, 1 - Math.max(0, (p.progress - 0.3) / 0.7));
             const mats = p.mesh.material as THREE.MeshPhysicalMaterial[];
+            if (fade < 0.99 && !mats[0].transparent) {
+              mats[0].transparent = true;
+              mats[1].transparent = true;
+              mats[0].needsUpdate = true;
+              mats[1].needsUpdate = true;
+            }
             mats[0].opacity = fade;
             mats[1].opacity = fade;
             if (p.progress >= 1) p.pivot.visible = false;
@@ -1329,10 +1620,10 @@ export class DailyItemScene {
       const targetCrack = this.state.stageIndex === 1 ? 0.14 : this.state.stageIndex >= 2 && this.state.isSplitOpen ? 1 : 0;
       this.animStage2 += (targetCrack - this.animStage2) * Math.min(1, dt * 6.5);
       if (this.walnutLeftShell && this.walnutRightShell) {
-        this.walnutLeftShell.position.x = -this.animStage2 * 0.92;
-        this.walnutLeftShell.rotation.z = this.animStage2 * 0.52;
-        this.walnutRightShell.position.x = this.animStage2 * 0.92;
-        this.walnutRightShell.rotation.z = -this.animStage2 * 0.52;
+        this.walnutLeftShell.position.x = -this.animStage2 * 0.8;
+        this.walnutLeftShell.rotation.z = this.animStage2 * 0.44;
+        this.walnutRightShell.position.x = this.animStage2 * 0.8;
+        this.walnutRightShell.rotation.z = -this.animStage2 * 0.44;
       }
 
       const targetSep = this.state.stageIndex >= 3 ? 1 : 0;

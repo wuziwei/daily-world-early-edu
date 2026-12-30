@@ -251,9 +251,10 @@ export const NATURE_LIFE_SCAN_PACK: readonly ScanItemBlueprint[] = [
     aliases: ['蒲公英', '小伞兵', '野花', 'dandelion'],
     model: {
       url: '/models/dandelion_01/dandelion_01_1k.gltf',
-      targetSize: 2.6,
-      defaultRotation: [0.12, 0.25, 0],
+      targetSize: 2.55,
+      defaultRotation: [0.14, 0.25, 0],
       splitAxis: 'none',
+      onlyNodes: ['dandelion_01_a_LOD0'],
     },
     lookAndFeel: '春天开亮黄小花、成熟后变成洁白毛绒绒小降落伞球，一吹就会乘风去旅行的神奇野花。',
     intros: {
@@ -489,6 +490,7 @@ export const NATURE_LIFE_SCAN_PACK: readonly ScanItemBlueprint[] = [
       url: '/models/football/football_1k.gltf',
       targetSize: 2.35,
       splitAxis: 'none',
+      onlyNodes: ['football_inflated'],
     },
     lookAndFeel: '由黑白多边形皮片缝合、内充压缩空气充满弹性、风靡全世界的团队草地运动用球。',
     intros: {

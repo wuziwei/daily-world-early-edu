@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ScanModelConfig } from '../data/types';
-import { getHighResCutFacePBR } from './cutFaceTextures';
+import { createOrganicPitPBR, getContourAwareCutFacePBR } from './cutFaceTextures';
 import { GenericHotspot, GenericSceneCallbacks, GenericSceneState } from './DailyItemScene';
 import { SharedStageRuntime } from './sharedRuntime';
+import { ExactSliceData, extractExactSliceData } from './sliceContour';
 import { resolveAssetUrl } from '../utils/assetUrl';
 
 export interface RealScanSceneCallbacks extends GenericSceneCallbacks {
@@ -15,14 +16,27 @@ interface TrackedMaterial {
   origTransparent: boolean;
   origOpacity: number;
   origDepthWrite: boolean;
+  isGlass: boolean;
+}
+
+/** 翻转 PlaneGeometry 的 U 或 V 方向，确保左右/上下两半切面贴图与真实轮廓坐标严格同向 */
+function flipPlaneUV(geo: THREE.PlaneGeometry, flipU: boolean, flipV: boolean): void {
+  const uv = geo.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) {
+    if (flipU) uv.setX(i, 1 - uv.getX(i));
+    if (flipV) uv.setY(i, 1 - uv.getY(i));
+  }
+  uv.needsUpdate = true;
 }
 
 /**
  * 数据驱动的 100% 棚拍照片扫描级（Poly Haven CC0）真实 3D 模型场景引擎
- * 关键特性：
- * - 完全由 ScanModelConfig 驱动，新增任意 CC0 扫描物品无需修改场景代码；
- * - 切开后【永久保留】真实棚拍扫描外壳，按实际包围盒贴合 512px 高精湿润剖面；
- * - 支持自动包围盒展台贴合、初始展示角度、加载态反馈、非透视不透明渲染优化与完整事件清理。
+ * 核心拟真升级：
+ * - 精准子网格筛选（onlyNodes / hideNodes），消除多变体杂物与瘪球；
+ * - 物理清澈玻璃镜片升级（放大镜、望远镜、显微镜、闹钟、怀表）；
+ * - 切开态采用「WebGL Stencil Buffer 像素级硬裁切 + 真实网格截面轮廓距离场 PBR 贴图」双保险，
+ *   无论梨形/手掌形/弯月形外壳均 100% 严丝合缝，零外溢穿帮、零黑缝；
+ * - 垂直纵切按立体画册方向把两面湿润果肉朝向镜头展开，立体木质果核半嵌在果肉凹窝中。
  */
 export class RealScanScene {
   private runtime: SharedStageRuntime;
@@ -32,16 +46,21 @@ export class RealScanScene {
   private active = false;
 
   private root: THREE.Group;
-  private halfA: THREE.Group; // 垂直切：左半 / 水平切：上半
-  private halfB: THREE.Group; // 垂直切：右半 / 水平切：下半
-  private coreGroup: THREE.Group;
+  private wholeGroup: THREE.Group; // Stage 0 未切开的完整扫描模型（零接缝、零 Stencil 开销）
+  private splitContainer: THREE.Group; // 切开态容器（仅在 splitAnim > 0.002 时显示）
+  private halfA: THREE.Group; // 垂直切：左半(x<=0) / 水平切：上半(y>=0)
+  private halfB: THREE.Group; // 垂直切：右半(x>=0) / 水平切：下半(y<=0)
 
-  private clipPlaneA = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0.002);
-  private clipPlaneB = new THREE.Plane(new THREE.Vector3(1, 0, 0), 0.002);
+  private clipPlaneA = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0.001);
+  private clipPlaneB = new THREE.Plane(new THREE.Vector3(1, 0, 0), 0.001);
+  private sliceData: ExactSliceData | null = null;
+  private capMaterials: THREE.MeshPhysicalMaterial[] = [];
+  private stencilMeshes: THREE.Object3D[] = [];
+
   private loaded = false;
   private loading = true;
   private loadError: string | null = null;
-  private resolvedStandY: number;
+  private resolvedFloorY = -1.0;
   private materials: TrackedMaterial[] = [];
   private anchors: Record<string, THREE.Vector3> = {};
 
@@ -65,7 +84,7 @@ export class RealScanScene {
     this.itemId = itemId;
     this.config = config;
     this.callbacks = callbacks;
-    this.resolvedStandY = config.standY ?? -1.0;
+    this.resolvedFloorY = config.standY ?? -1.0;
 
     for (const [partId, vec] of Object.entries(config.anchors)) {
       this.anchors[partId] = new THREE.Vector3(vec[0], vec[1], vec[2]);
@@ -84,11 +103,15 @@ export class RealScanScene {
 
     this.root = new THREE.Group();
     this.root.visible = false;
+
+    this.wholeGroup = new THREE.Group();
+    this.splitContainer = new THREE.Group();
+    this.splitContainer.visible = false;
     this.halfA = new THREE.Group();
     this.halfB = new THREE.Group();
-    this.coreGroup = new THREE.Group();
-    this.coreGroup.visible = false;
-    this.root.add(this.halfA, this.halfB, this.coreGroup);
+    this.splitContainer.add(this.halfA, this.halfB);
+
+    this.root.add(this.wholeGroup, this.splitContainer);
     this.runtime.scene.add(this.root);
 
     this.onPointerDownBound = (e: PointerEvent) => {
@@ -106,107 +129,312 @@ export class RealScanScene {
     this.bindPointerEvents();
   }
 
-  /** 根据真实扫描模型加载后的精准尺寸，无缝贴合 512px 微距剖面与立体果核/苹果籽 */
-  private attachPrecisionCutFaces(scaledSize: THREE.Vector3): void {
+  /** 根据 onlyNodes / hideNodes 剔除多变体杂物或过长配件，仅留精选主角 */
+  private filterSourceNodes(raw: THREE.Object3D): void {
+    const onlySet = this.config.onlyNodes ? new Set(this.config.onlyNodes) : null;
+    const hideSet = this.config.hideNodes ? new Set(this.config.hideNodes) : null;
+    if (!onlySet && !hideSet) return;
+
+    const keepObjects = new Set<THREE.Object3D>();
+    if (onlySet) {
+      raw.traverse((obj) => {
+        if (onlySet.has(obj.name)) {
+          // 保留目标节点本身、其全部子节点及其全部祖先链
+          obj.traverse((sub) => keepObjects.add(sub));
+          let cur: THREE.Object3D | null = obj.parent;
+          while (cur) {
+            keepObjects.add(cur);
+            cur = cur.parent;
+          }
+        }
+      });
+    }
+
+    const toRemove: THREE.Object3D[] = [];
+    raw.traverse((obj) => {
+      if (obj === raw) return;
+      if (hideSet && hideSet.has(obj.name)) {
+        toRemove.push(obj);
+      } else if (onlySet && keepObjects.size > 0 && !keepObjects.has(obj)) {
+        toRemove.push(obj);
+      }
+    });
+    for (const node of toRemove) {
+      node.parent?.remove(node);
+    }
+  }
+
+  /** 材质精细化升级：物理清晰玻璃镜片、双面植物绒毛/叶片、8x 各向异性清晰纹理 */
+  private enhanceClonedMaterial(
+    origMat: THREE.Material,
+    clipPlane: THREE.Plane | null
+  ): THREE.MeshStandardMaterial {
+    const std = origMat as THREE.MeshStandardMaterial;
+    const matName = (std.name || '').toLowerCase();
+    const isGlass =
+      /(glass|lense|\blens\b)/.test(matName) && !/(body|frame|rim|mount|cap|ring)/.test(matName);
+
+    let result: THREE.MeshStandardMaterial;
+    if (isGlass) {
+      // 真实光学透亮玻璃镜片（清澈通透带柔和棚拍高光，告别灰白发蒙）
+      result = new THREE.MeshPhysicalMaterial({
+        name: std.name,
+        color: new THREE.Color(0xf2f9ff),
+        roughness: 0.04,
+        metalness: 0.0,
+        transparent: true,
+        opacity: 0.24,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.03,
+        reflectivity: 0.9,
+        envMapIntensity: 1.55,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+    } else {
+      result = std.clone();
+      // 提高纹理各向异性过滤，微距斜视角依然锐利
+      if (result.map) result.map.anisotropy = 8;
+      if (result.normalMap) result.normalMap.anisotropy = 8;
+      if (result.roughnessMap) result.roughnessMap.anisotropy = 8;
+      if (result.alphaTest > 0) {
+        result.side = THREE.DoubleSide;
+      }
+      result.envMapIntensity = 1.05;
+    }
+
+    if (clipPlane) {
+      result.clippingPlanes = [clipPlane];
+      result.clipShadows = true;
+    }
+
+    this.materials.push({
+      mat: result,
+      origTransparent: result.transparent,
+      origOpacity: result.opacity,
+      origDepthWrite: result.depthWrite,
+      isGlass,
+    });
+    return result;
+  }
+
+  /** 为单半切块构建 WebGL Stencil Buffer 写入 Pass（BackSide +1, FrontSide -1） */
+  private createStencilPassGroup(
+    sourceShell: THREE.Object3D,
+    clipPlane: THREE.Plane,
+    baseOrder: number
+  ): THREE.Group {
+    const group = new THREE.Group();
+
+    const makePassMat = (isBack: boolean) =>
+      new THREE.MeshBasicMaterial({
+        side: isBack ? THREE.BackSide : THREE.FrontSide,
+        clippingPlanes: [clipPlane],
+        colorWrite: false,
+        depthWrite: false,
+        depthTest: false,
+        stencilWrite: true,
+        stencilFunc: THREE.AlwaysStencilFunc,
+        stencilFail: isBack ? THREE.IncrementWrapStencilOp : THREE.DecrementWrapStencilOp,
+        stencilZFail: isBack ? THREE.IncrementWrapStencilOp : THREE.DecrementWrapStencilOp,
+        stencilZPass: isBack ? THREE.IncrementWrapStencilOp : THREE.DecrementWrapStencilOp,
+      });
+
+    const backMat = makePassMat(true);
+    const frontMat = makePassMat(false);
+
+    const buildClone = (mat: THREE.Material, order: number) => {
+      const c = sourceShell.clone(true);
+      c.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          m.material = mat;
+          m.castShadow = false;
+          m.receiveShadow = false;
+          m.renderOrder = order;
+        }
+      });
+      return c;
+    };
+
+    const backClone = buildClone(backMat, baseOrder);
+    const frontClone = buildClone(frontMat, baseOrder + 1);
+    group.add(backClone, frontClone);
+    this.stencilMeshes.push(group);
+    return group;
+  }
+
+  /** 构建像素级严丝合缝的 Stencil + 轮廓距离场 PBR 切面封口，及半嵌式真实有机立体果核 */
+  private attachPrecisionStencilCutFaces(normalizedReference: THREE.Object3D, scaledSize: THREE.Vector3): void {
     if (this.config.splitAxis === 'none' || !this.config.cutFace) return;
 
-    const pbr = getHighResCutFacePBR(this.config.cutFace);
-    const cutMat = new THREE.MeshPhysicalMaterial({
-      map: pbr.albedo,
-      normalMap: pbr.normal,
-      normalScale: new THREE.Vector2(1.1, 1.1),
-      roughness: pbr.roughness,
-      clearcoat: pbr.clearcoat,
-      clearcoatRoughness: 0.16,
-      side: THREE.DoubleSide,
-    });
+    const axis = this.config.splitAxis;
+    const slice = extractExactSliceData(normalizedReference, axis);
+    this.sliceData = slice;
 
-    if (this.config.splitAxis === 'y') {
-      // 水平横切（苹果 / 洋葱）：内收贴合真实表皮边缘
-      const rx = scaledSize.x * 0.475;
-      const rz = scaledSize.z * 0.475;
-      const geo = new THREE.CircleGeometry(1, 64);
-      geo.scale(rx, rz, 1);
+    const widthU = slice ? slice.widthU : axis === 'y' ? scaledSize.x : scaledSize.z;
+    const heightV = slice ? slice.heightV : axis === 'y' ? scaledSize.z : scaledSize.y;
+    const centerU = slice ? slice.centerU : 0;
+    const centerV = slice ? slice.centerV : 0;
 
-      const topCut = new THREE.Mesh(geo, cutMat);
+    // 牛油果与荔枝左右两半区分：左半 A 呈现真实空果核窝，右半 B 半嵌立体有机果核！
+    const needsDistinctHalves = this.itemId === 'avocado' || this.itemId === 'lychee';
+    const pbrA = getContourAwareCutFacePBR(this.config.cutFace, slice, needsDistinctHalves ? 'A' : 'B');
+    const pbrB = needsDistinctHalves
+      ? getContourAwareCutFacePBR(this.config.cutFace, slice, 'B')
+      : pbrA;
+
+    const makeCapMaterial = (pbr: typeof pbrA) => {
+      const mat = new THREE.MeshPhysicalMaterial({
+        map: pbr.albedo,
+        normalMap: pbr.normal,
+        normalScale: new THREE.Vector2(1.15, 1.15),
+        alphaMap: pbr.alphaMap,
+        alphaTest: 0.35,
+        roughness: pbr.roughness,
+        clearcoat: pbr.clearcoat,
+        clearcoatRoughness: 0.16,
+        side: THREE.FrontSide,
+        stencilWrite: true,
+        stencilRef: 0,
+        stencilFunc: THREE.NotEqualStencilFunc,
+        // 无论深度测试通没通过，绘制完立刻把模板清零，确保 halfA 与 halfB 互不串扰
+        stencilFail: THREE.ReplaceStencilOp,
+        stencilZFail: THREE.ReplaceStencilOp,
+        stencilZPass: THREE.ReplaceStencilOp,
+      });
+      this.capMaterials.push(mat);
+      return mat;
+    };
+
+    const capMatA = makeCapMaterial(pbrA);
+    const capMatB = makeCapMaterial(pbrB);
+
+    const makeStencilClearMat = () =>
+      new THREE.MeshBasicMaterial({
+        colorWrite: false,
+        depthWrite: false,
+        depthTest: false,
+        side: THREE.DoubleSide,
+        stencilWrite: true,
+        stencilRef: 0,
+        stencilFunc: THREE.AlwaysStencilFunc,
+        stencilFail: THREE.ReplaceStencilOp,
+        stencilZFail: THREE.ReplaceStencilOp,
+        stencilZPass: THREE.ReplaceStencilOp,
+      });
+
+    if (axis === 'y') {
+      // 水平横切（苹果 / 洋葱）：halfA 为上半(法线朝 -Y)，halfB 为下半(法线朝 +Y)
+      const geoA = new THREE.PlaneGeometry(widthU, heightV);
+      flipPlaneUV(geoA, false, true);
+      const topCut = new THREE.Mesh(geoA, capMatA);
       topCut.rotation.x = Math.PI / 2;
-      topCut.position.y = 0.004;
+      topCut.position.set(centerU, 0.0006, centerV);
+      topCut.receiveShadow = true;
+      topCut.renderOrder = 3;
       this.halfA.add(topCut);
 
-      const botCut = new THREE.Mesh(geo, cutMat);
+      const clearA = new THREE.Mesh(new THREE.PlaneGeometry(widthU * 1.12, heightV * 1.12), makeStencilClearMat());
+      clearA.rotation.x = Math.PI / 2;
+      clearA.position.set(centerU, 0.0006, centerV);
+      clearA.renderOrder = 4;
+      this.halfA.add(clearA);
+      this.stencilMeshes.push(clearA);
+
+      const geoB = new THREE.PlaneGeometry(widthU, heightV);
+      const botCut = new THREE.Mesh(geoB, capMatB);
       botCut.rotation.x = -Math.PI / 2;
-      botCut.position.y = -0.004;
+      botCut.position.set(centerU, -0.0006, centerV);
+      botCut.receiveShadow = true;
+      botCut.renderOrder = 7;
       this.halfB.add(botCut);
 
-      // 红苹果横切面：在 5 个五角星果室中嵌放 5 颗饱满深棕立体苹果籽
+      const clearB = new THREE.Mesh(new THREE.PlaneGeometry(widthU * 1.12, heightV * 1.12), makeStencilClearMat());
+      clearB.rotation.x = -Math.PI / 2;
+      clearB.position.set(centerU, -0.0006, centerV);
+      clearB.renderOrder = 8;
+      this.halfB.add(clearB);
+      this.stencilMeshes.push(clearB);
+
+      // 红苹果横切面：在真实五角星中心精准嵌入 5 颗饱满立体深棕苹果籽
       if (this.itemId === 'apple') {
         const seedMat = new THREE.MeshPhysicalMaterial({
           color: 0x3b1504,
-          roughness: 0.14,
-          clearcoat: 0.96,
-          clearcoatRoughness: 0.06,
+          roughness: 0.18,
+          clearcoat: 0.88,
+          clearcoatRoughness: 0.09,
         });
-        const seedGeo = new THREE.SphereGeometry(0.064, 14, 12);
-        seedGeo.scale(0.58, 1.42, 0.46);
+        const rSeed = Math.max(0.045, pbrB.coreRadiusWorld * 0.072);
+        const seedGeo = new THREE.SphereGeometry(rSeed, 14, 12);
+        seedGeo.scale(0.56, 1.42, 0.44);
+        const ringRad = pbrB.coreRadiusWorld * 0.22;
         for (let i = 0; i < 5; i++) {
           const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
           const seed = new THREE.Mesh(seedGeo, seedMat);
-          seed.position.set(Math.cos(a) * rx * 0.21, 0.016, Math.sin(a) * rz * 0.21);
+          seed.position.set(pbrB.coreU + Math.cos(a) * ringRad, 0.012, pbrB.coreV + Math.sin(a) * ringRad);
           seed.rotation.set(Math.PI / 2, 0, -a - Math.PI / 2);
+          seed.castShadow = true;
+          seed.renderOrder = 9;
           this.halfB.add(seed);
         }
       }
     } else {
-      // 垂直纵切
-      const rz = scaledSize.z * 0.465;
-      const ry = scaledSize.y * 0.465;
-      const geo = new THREE.CircleGeometry(1, 64);
-      geo.scale(rz, ry, 1);
-
-      const leftCut = new THREE.Mesh(geo, cutMat);
+      // 垂直纵切：halfA 为左半(x<=0，法线朝 +X)，halfB 为右半(x>=0，法线朝 -X)
+      const geoA = new THREE.PlaneGeometry(widthU, heightV);
+      flipPlaneUV(geoA, true, false);
+      const leftCut = new THREE.Mesh(geoA, capMatA);
       leftCut.rotation.y = Math.PI / 2;
-      leftCut.position.x = -0.004;
+      leftCut.position.set(-0.0006, centerV, centerU);
+      leftCut.receiveShadow = true;
+      leftCut.renderOrder = 3;
       this.halfA.add(leftCut);
 
-      const rightCut = new THREE.Mesh(geo, cutMat);
+      const clearA = new THREE.Mesh(new THREE.PlaneGeometry(widthU * 1.12, heightV * 1.12), makeStencilClearMat());
+      clearA.rotation.y = Math.PI / 2;
+      clearA.position.set(-0.0006, centerV, centerU);
+      clearA.renderOrder = 4;
+      this.halfA.add(clearA);
+      this.stencilMeshes.push(clearA);
+
+      const geoB = new THREE.PlaneGeometry(widthU, heightV);
+      const rightCut = new THREE.Mesh(geoB, capMatB);
       rightCut.rotation.y = -Math.PI / 2;
-      rightCut.position.x = 0.004;
+      rightCut.position.set(0.0006, centerV, centerU);
+      rightCut.receiveShadow = true;
+      rightCut.renderOrder = 7;
       this.halfB.add(rightCut);
 
-      if (this.itemId === 'avocado') {
-        const pitGeo = new THREE.SphereGeometry(Math.min(rz, ry) * 0.44, 28, 24);
-        pitGeo.scale(0.92, 1.15, 0.92);
-        const pit = new THREE.Mesh(
-          pitGeo,
-          new THREE.MeshPhysicalMaterial({ color: 0x6b3a1c, roughness: 0.24, clearcoat: 0.78, clearcoatRoughness: 0.18 })
-        );
-        pit.position.set(0, -ry * 0.18, 0);
-        pit.castShadow = true;
-        this.coreGroup.add(pit);
-      } else if (this.itemId === 'pomegranate') {
-        const arilMat = new THREE.MeshPhysicalMaterial({
-          color: 0xd90429,
-          roughness: 0.08,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.05,
-          transmission: 0.35,
+      const clearB = new THREE.Mesh(new THREE.PlaneGeometry(widthU * 1.12, heightV * 1.12), makeStencilClearMat());
+      clearB.rotation.y = -Math.PI / 2;
+      clearB.position.set(0.0006, centerV, centerU);
+      clearB.renderOrder = 8;
+      this.halfB.add(clearB);
+      this.stencilMeshes.push(clearB);
+
+      // 真实半嵌式有机木质果核（稳稳嵌在右半果肉凹窝中，随右半一起旋转，绝不悬空像塑料蛋！）
+      if (this.itemId === 'avocado' || this.itemId === 'lychee') {
+        const pitKind = this.itemId;
+        const pitTex = createOrganicPitPBR(pitKind);
+        const pitRad = pbrB.coreRadiusWorld * (pitKind === 'avocado' ? 0.52 : 0.36);
+        const pitGeo = new THREE.SphereGeometry(pitRad, 32, 26);
+        // 有机水滴微椭圆轮廓（非僵硬圆球），并半嵌于右半果肉平面
+        pitGeo.scale(0.76, pitKind === 'avocado' ? 1.14 : 1.24, 0.92);
+        const pitMat = new THREE.MeshPhysicalMaterial({
+          map: pitTex.albedo,
+          normalMap: pitTex.normal,
+          normalScale: new THREE.Vector2(1.2, 1.2),
+          roughness: pitTex.roughness,
+          clearcoat: pitTex.clearcoat,
+          clearcoatRoughness: 0.28,
         });
-        const arilGeo = new THREE.DodecahedronGeometry(0.1, 1);
-        for (let i = 0; i < 22; i++) {
-          const a = i * 2.399;
-          const r = 0.06 + Math.sqrt(i) * 0.1;
-          const m = new THREE.Mesh(arilGeo, arilMat);
-          m.position.set((Math.random() - 0.5) * 0.14, Math.sin(a) * r, Math.cos(a) * r);
-          this.coreGroup.add(m);
-        }
-      } else if (this.itemId === 'lychee') {
-        const pitGeo = new THREE.SphereGeometry(Math.min(rz, ry) * 0.34, 24, 20);
-        pitGeo.scale(0.85, 1.25, 0.85);
-        const pit = new THREE.Mesh(
-          pitGeo,
-          new THREE.MeshPhysicalMaterial({ color: 0x451a0a, roughness: 0.16, clearcoat: 0.9 })
-        );
-        this.coreGroup.add(pit);
+        const pitMesh = new THREE.Mesh(pitGeo, pitMat);
+        // 微微缩入右半果肉内一点，呈现逼真的“半嵌”立体隆起与接触阴影
+        pitMesh.position.set(pitRad * 0.14, pbrB.coreV, pbrB.coreU);
+        pitMesh.castShadow = true;
+        pitMesh.receiveShadow = true;
+        pitMesh.renderOrder = 9;
+        this.halfB.add(pitMesh);
       }
     }
   }
@@ -223,7 +451,8 @@ export class RealScanScene {
         if (this.disposed) return;
 
         const raw = gltf.scene;
-        // 先套用可选的初始展示角度，再统一居中与按 targetSize 缩放
+        this.filterSourceNodes(raw);
+
         const pivot = new THREE.Group();
         pivot.add(raw);
         if (this.config.defaultRotation) {
@@ -242,12 +471,10 @@ export class RealScanScene {
         const scale = this.config.targetSize / maxDim;
         const scaledSize = size.clone().multiplyScalar(scale);
 
-        // 未指定手动 standY 时，自动贴合木底座顶面（底座托盘表面约位于 y = -0.04）
-        if (this.config.standY === undefined) {
-          this.resolvedStandY = Math.max(-1.26, Math.min(-0.68, -scaledSize.y * 0.5 + 0.04));
-        }
+        // 无托盘纯净影棚接影平面：始终精准贴合当前实物底面正下方
+        this.resolvedFloorY = -scaledSize.y * 0.5 - 0.01;
 
-        const setupClone = (clone: THREE.Object3D, clipPlane: THREE.Plane | null) => {
+        const prepareShell = (clone: THREE.Object3D, clipPlane: THREE.Plane | null) => {
           clone.scale.setScalar(scale);
           clone.position.set(-center.x * scale, -center.y * scale, -center.z * scale);
           clone.traverse((obj) => {
@@ -255,38 +482,34 @@ export class RealScanScene {
               const mesh = obj as THREE.Mesh;
               mesh.castShadow = true;
               mesh.receiveShadow = true;
-              const origMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-              const clonedMats = origMaterials.map((m) => {
-                const clonedMat = (m as THREE.MeshStandardMaterial).clone();
-                if (clipPlane) {
-                  clonedMat.clippingPlanes = [clipPlane];
-                  clonedMat.clipShadows = true;
-                }
-                // 保持原始不透明渲染状态，仅在透视态开启 transparent 避免深度排序伪影
-                this.materials.push({
-                  mat: clonedMat,
-                  origTransparent: clonedMat.transparent,
-                  origOpacity: clonedMat.opacity,
-                  origDepthWrite: clonedMat.depthWrite,
-                });
-                return clonedMat;
-              });
-              mesh.material = Array.isArray(mesh.material) ? clonedMats : clonedMats[0];
+              mesh.renderOrder = 0;
+              const origMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+              const enhanced = origMats.map((m) => this.enhanceClonedMaterial(m, clipPlane));
+              mesh.material = Array.isArray(mesh.material) ? enhanced : enhanced[0];
             }
           });
         };
 
+        // 1. 构建未切开态的完整高质量扫描主体（零中缝、零 Stencil 负担）
+        const wholeClone = pivot.clone(true);
+        prepareShell(wholeClone, null);
+        this.wholeGroup.add(wholeClone);
+
+        // 2. 若该物品支持剖切，则构建 Stencil 精准双半剖切组件与轮廓自适应切面
         if (this.config.splitAxis !== 'none') {
           const cloneA = pivot.clone(true);
           const cloneB = pivot.clone(true);
-          setupClone(cloneA, this.clipPlaneA);
-          setupClone(cloneB, this.clipPlaneB);
-          this.halfA.add(cloneA);
-          this.halfB.add(cloneB);
-          this.attachPrecisionCutFaces(scaledSize);
-        } else {
-          setupClone(pivot, null);
-          this.halfA.add(pivot);
+          prepareShell(cloneA, this.clipPlaneA);
+          prepareShell(cloneB, this.clipPlaneB);
+
+          const stencilA = this.createStencilPassGroup(cloneA, this.clipPlaneA, 1);
+          const stencilB = this.createStencilPassGroup(cloneB, this.clipPlaneB, 5);
+
+          this.halfA.add(cloneA, stencilA);
+          this.halfB.add(cloneB, stencilB);
+
+          // 用归一化后的完整参考网格提取精确三角形-切平面交线并生成 512px 轮廓贴合剖面
+          this.attachPrecisionStencilCutFaces(wholeClone, scaledSize);
         }
 
         if (this.state.xrayMode) {
@@ -296,7 +519,7 @@ export class RealScanScene {
         this.loaded = true;
         this.loading = false;
         if (this.active) {
-          this.runtime.setStandHeight(this.resolvedStandY);
+          this.runtime.setStandHeight(this.resolvedFloorY);
           this.callbacks.onLoadingChange?.(false);
           this.emitState();
         }
@@ -317,7 +540,7 @@ export class RealScanScene {
     this.active = active;
     this.root.visible = active;
     if (active) {
-      this.runtime.setStandHeight(this.resolvedStandY);
+      this.runtime.setStandHeight(this.resolvedFloorY);
       this.runtime.setActiveTick((dt) => this.tick(dt));
       this.runtime.snapCameraDefault();
       this.callbacks.onLoadingChange?.(this.loading, this.loadError ?? undefined);
@@ -328,7 +551,7 @@ export class RealScanScene {
   public performPrimaryAction(): void {
     if (this.config.splitAxis === 'none') {
       const next = (this.state.stageIndex + 1) % 3;
-      this.nudgeAmp = 0.09;
+      this.nudgeAmp = 0.08;
       this.nudgeTime = 0;
       this.jumpToStage(next, true);
       return;
@@ -347,19 +570,24 @@ export class RealScanScene {
     this.state.stageIndex = clamped;
     this.state.isSplitOpen = this.config.splitAxis !== 'none' && clamped >= 1;
     this.state.selectedPart = this.config.partOrder[clamped] ?? this.config.partOrder[0];
-    this.coreGroup.visible = this.state.isSplitOpen;
 
     if (this.config.splitAxis === 'none') {
-      // 整件观察型物品：第 1、2 阶段自动平滑聚焦对应部位特写，第 0 阶段恢复全景视角
       if (clamped === 0) {
-        this.runtime.animateCameraTo(this.runtime.getDefaultCameraPos(), new THREE.Vector3(0, -0.04, 0));
+        this.runtime.animateCameraTo(this.runtime.getDefaultCameraPos(), new THREE.Vector3(0, -0.02, 0));
       } else {
         this.animateCameraToAnchor(this.state.selectedPart);
       }
-    } else if (this.state.isSplitOpen && this.config.splitAxis === 'y') {
-      // 水平横切（苹果 / 洋葱）切开时自动微微俯视切面
+    } else if (this.state.isSplitOpen) {
       const s = this.runtime.getResponsiveDistanceScale();
-      this.runtime.animateCameraTo(new THREE.Vector3(0.35 * s, 2.35 * s, 3.65 * s), new THREE.Vector3(0, 0.1, 0));
+      if (this.config.splitAxis === 'y') {
+        // 水平横切（苹果 / 洋葱）：优雅俯视五角星与同心圆切面
+        this.runtime.animateCameraTo(new THREE.Vector3(0.32 * s, 2.55 * s, 3.85 * s), new THREE.Vector3(0, 0.08, 0));
+      } else {
+        // 垂直纵切：切面已优雅翻向镜头，镜头保持舒展构图，完整展示双面果肉与果核且不压标题
+        this.runtime.animateCameraTo(new THREE.Vector3(0.0, 0.45 * s, 5.15 * s), new THREE.Vector3(0, -0.02, 0));
+      }
+    } else if (clamped === 0) {
+      this.runtime.animateCameraTo(this.runtime.getDefaultCameraPos(), new THREE.Vector3(0, -0.02, 0));
     }
 
     if (playAudio) {
@@ -371,9 +599,10 @@ export class RealScanScene {
 
   private applyXrayToMaterials(enabled: boolean): void {
     for (const item of this.materials) {
+      if (item.isGlass) continue;
       if (enabled) {
         item.mat.transparent = true;
-        item.mat.opacity = 0.34;
+        item.mat.opacity = 0.32;
         item.mat.depthWrite = false;
       } else {
         item.mat.transparent = item.origTransparent;
@@ -382,12 +611,20 @@ export class RealScanScene {
       }
       item.mat.needsUpdate = true;
     }
+    // 透视模式下自动关闭模板缓冲遮罩，改为仅靠轮廓 AlphaMap 严丝合缝透视显示内部切面
+    for (const sm of this.stencilMeshes) {
+      sm.visible = !enabled;
+    }
+    for (const cm of this.capMaterials) {
+      cm.stencilWrite = !enabled;
+      cm.stencilFunc = enabled ? THREE.AlwaysStencilFunc : THREE.NotEqualStencilFunc;
+      cm.needsUpdate = true;
+    }
   }
 
   public setXrayMode(enabled: boolean): void {
     this.state.xrayMode = enabled;
     this.applyXrayToMaterials(enabled);
-    if (enabled) this.coreGroup.visible = true;
     this.emitState();
   }
 
@@ -395,11 +632,15 @@ export class RealScanScene {
     const anchor = this.anchors[partId];
     if (!anchor) return;
     const s = this.runtime.getResponsiveDistanceScale();
-    const camPos =
-      this.config.splitAxis === 'y' && partId !== this.config.partOrder[0]
-        ? new THREE.Vector3(0.25 * s, 2.6 * s, 3.15 * s)
-        : new THREE.Vector3(anchor.x * 1.4 + 0.55 * s, anchor.y + 0.65 * s, 4.15 * s);
-    this.runtime.animateCameraTo(camPos, anchor.clone().multiplyScalar(0.38));
+    let camPos: THREE.Vector3;
+    if (this.config.splitAxis === 'y' && partId !== this.config.partOrder[0]) {
+      camPos = new THREE.Vector3(0.25 * s, 2.7 * s, 3.45 * s);
+    } else if (this.config.splitAxis === 'x' && this.state.isSplitOpen) {
+      camPos = new THREE.Vector3(anchor.x * 0.75, anchor.y * 0.65 + 0.45 * s, 4.75 * s);
+    } else {
+      camPos = new THREE.Vector3(anchor.x * 1.25 + 0.5 * s, anchor.y * 0.8 + 0.55 * s, 4.25 * s);
+    }
+    this.runtime.animateCameraTo(camPos, anchor.clone().multiplyScalar(0.3));
   }
 
   public focusPart(partId: string, emitCallback = true): void {
@@ -407,7 +648,6 @@ export class RealScanScene {
     if (partId !== this.config.partOrder[0] && this.config.splitAxis !== 'none' && !this.state.isSplitOpen) {
       this.state.stageIndex = Math.max(1, this.state.stageIndex);
       this.state.isSplitOpen = true;
-      this.coreGroup.visible = true;
     }
     this.animateCameraToAnchor(partId);
     if (emitCallback) this.callbacks.onSelectPart(partId);
@@ -416,7 +656,7 @@ export class RealScanScene {
 
   public reset(): void {
     this.jumpToStage(0, false);
-    this.runtime.animateCameraTo(this.runtime.getDefaultCameraPos(), new THREE.Vector3(0, -0.04, 0));
+    this.runtime.animateCameraTo(this.runtime.getDefaultCameraPos(), new THREE.Vector3(0, -0.02, 0));
   }
 
   private bindPointerEvents(): void {
@@ -433,7 +673,6 @@ export class RealScanScene {
   private tick(dt: number): void {
     if (this.disposed || !this.active) return;
 
-    // 整件交互轻弹回馈动画
     if (this.nudgeAmp > 0.0008) {
       this.nudgeTime += dt * 18;
       this.nudgeAmp *= Math.exp(-dt * 5.2);
@@ -445,34 +684,54 @@ export class RealScanScene {
     const targetSplit = this.config.splitAxis !== 'none' && this.state.isSplitOpen ? 1 : 0;
     this.splitAnim += (targetSplit - this.splitAnim) * Math.min(1, dt * 6.5);
 
-    if (this.config.splitAxis === 'y') {
-      // 水平横切动画：上半优雅升起后倾，下半展示剖面
-      this.halfA.position.set(0, this.splitAnim * 0.86, -this.splitAnim * 0.56);
-      this.halfA.rotation.set(-this.splitAnim * 0.78, 0, 0);
-      this.halfB.position.set(0, 0, 0);
-      this.halfB.rotation.set(0, 0, 0);
+    const showingSplit = this.config.splitAxis !== 'none' && this.splitAnim > 0.003;
+    this.wholeGroup.visible = !showingSplit;
+    this.splitContainer.visible = showingSplit;
 
-      this.clipPlaneA.setFromNormalAndCoplanarPoint(
-        new THREE.Vector3(0, 1, 0).applyEuler(this.halfA.rotation).normalize(),
-        this.halfA.position
-      );
-      this.clipPlaneB.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, -1, 0), this.halfB.position);
-    } else if (this.config.splitAxis === 'x') {
-      const openX = this.splitAnim * 0.72;
-      const tilt = this.splitAnim * 0.34;
-      this.halfA.position.set(-openX, 0, -this.splitAnim * 0.08);
-      this.halfA.rotation.set(0, this.splitAnim * 0.38, tilt);
-      this.halfB.position.set(openX, 0, -this.splitAnim * 0.08);
-      this.halfB.rotation.set(0, -this.splitAnim * 0.38, -tilt);
+    if (showingSplit) {
+      if (this.config.splitAxis === 'y') {
+        // 水平横切（苹果 / 洋葱）：上半抬起并后仰露出切面，下半稳稳展示完整五角星/同心圆
+        this.halfA.position.set(0, this.splitAnim * 0.88, -this.splitAnim * 0.58);
+        this.halfA.rotation.set(-this.splitAnim * 0.82, 0, 0);
+        this.halfB.position.set(0, 0, 0);
+        this.halfB.rotation.set(0, 0, 0);
 
-      this.clipPlaneA.setFromNormalAndCoplanarPoint(
-        new THREE.Vector3(-1, 0, 0).applyEuler(this.halfA.rotation).normalize(),
-        this.halfA.position
-      );
-      this.clipPlaneB.setFromNormalAndCoplanarPoint(
-        new THREE.Vector3(1, 0, 0).applyEuler(this.halfB.rotation).normalize(),
-        this.halfB.position
-      );
+        this.halfA.updateMatrixWorld(true);
+        this.halfB.updateMatrixWorld(true);
+
+        this.clipPlaneA.setFromNormalAndCoplanarPoint(
+          new THREE.Vector3(0, 1, 0).applyQuaternion(this.halfA.quaternion).normalize(),
+          this.halfA.position
+        );
+        this.clipPlaneA.constant += 0.001;
+        this.clipPlaneB.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, -1, 0), this.halfB.position);
+        this.clipPlaneB.constant += 0.001;
+      } else if (this.config.splitAxis === 'x') {
+        // 垂直纵切：如翻开立体画册般将两面果肉切面优雅朝向正前方镜头（修正旋转符号！）
+        const sliceSpan = this.sliceData ? this.sliceData.tightWidthU : 1.6;
+        const openX = this.splitAnim * Math.min(0.86, 0.34 + sliceSpan * 0.24);
+        const faceCameraYaw = this.splitAnim * 0.62;
+        const gentleTilt = this.splitAnim * 0.08;
+
+        this.halfA.position.set(-openX, 0, 0);
+        this.halfA.rotation.set(0, -faceCameraYaw, gentleTilt);
+        this.halfB.position.set(openX, 0, 0);
+        this.halfB.rotation.set(0, faceCameraYaw, -gentleTilt);
+
+        this.halfA.updateMatrixWorld(true);
+        this.halfB.updateMatrixWorld(true);
+
+        this.clipPlaneA.setFromNormalAndCoplanarPoint(
+          new THREE.Vector3(-1, 0, 0).applyQuaternion(this.halfA.quaternion).normalize(),
+          this.halfA.position
+        );
+        this.clipPlaneA.constant += 0.001;
+        this.clipPlaneB.setFromNormalAndCoplanarPoint(
+          new THREE.Vector3(1, 0, 0).applyQuaternion(this.halfB.quaternion).normalize(),
+          this.halfB.position
+        );
+        this.clipPlaneB.constant += 0.001;
+      }
     }
 
     if (this.callbacks.onHotspotsUpdate && this.loaded) {

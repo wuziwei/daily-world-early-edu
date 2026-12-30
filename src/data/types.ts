@@ -70,10 +70,14 @@ export interface ItemMultilingualLexicon {
 export interface ScanModelConfig {
   url: string;
   targetSize: number;
-  /** 展台高度微调；若缺省则由 RealScanScene 按缩放后真实包围盒底部自动贴合 */
+  /** 接影地面高度微调；缺省自动根据包围盒底面精准贴合 */
   standY?: number;
   /** 模型初始展示欧拉旋转角 [rx, ry, rz]（弧度） */
   defaultRotation?: [number, number, number];
+  /** 若源 glTF 包含多个散落变体（如 5 颗梨/瘪球/多株草），仅保留指定节点名称作为主角 */
+  onlyNodes?: string[];
+  /** 隐藏源 glTF 中的冗余辅助配件（如过长挂绳） */
+  hideNodes?: string[];
   splitAxis: 'none' | 'x' | 'y';
   cutFace?: CutFaceKind;
   partOrder: [string, string, string];

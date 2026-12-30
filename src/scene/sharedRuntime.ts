@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { createToothAndStandTextures } from './extraTextures';
 
 export type FrameTickCallback = (dt: number) => void;
 
 /**
- * 全局常驻单 WebGL 渲染引擎（全生命周期只创建 1 次上下文、1 次 PMREM 环境与 1 次展台）
- * 彻底消除切换物品时重建 WebGLRenderer、烘焙环境贴图与重编 Shader 造成的卡顿
+ * 全局常驻单 WebGL 渲染引擎（全生命周期只创建 1 次上下文、1 次 PMREM 环境与 1 次无界棚拍接影地面）
+ * - 开启 stencil: true 支持硬件模板缓冲像素级精准剖切封口
+ * - 去除多余木托盘干扰，采用影棚级三点柔光 + 柔和落地投影，100% 聚焦真实 3D 实物本体
  */
 export class SharedStageRuntime {
   public readonly container: HTMLElement;
@@ -39,6 +39,7 @@ export class SharedStageRuntime {
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: true,
+      stencil: true,
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -47,7 +48,7 @@ export class SharedStageRuntime {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.localClippingEnabled = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(this.renderer.domElement);
 
@@ -55,7 +56,7 @@ export class SharedStageRuntime {
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
     this.envRT = this.pmrem.fromScene(new RoomEnvironment(), 0.04);
     this.scene.environment = this.envRT.texture;
-    this.scene.environmentIntensity = 0.72;
+    this.scene.environmentIntensity = 0.88;
 
     const aspect = (container.clientWidth || 800) / Math.max(1, container.clientHeight || 600);
     this.camera = new THREE.PerspectiveCamera(34, aspect, 0.1, 40);
@@ -65,11 +66,11 @@ export class SharedStageRuntime {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.07;
     this.controls.enablePan = false;
-    this.controls.minDistance = 1.85;
-    this.controls.maxDistance = 8.4;
-    this.controls.minPolarAngle = 0.2;
-    this.controls.maxPolarAngle = Math.PI - 0.28;
-    this.controls.target.set(0, -0.04, 0);
+    this.controls.minDistance = 1.75;
+    this.controls.maxDistance = 8.8;
+    this.controls.minPolarAngle = 0.18;
+    this.controls.maxPolarAngle = Math.PI - 0.24;
+    this.controls.target.set(0, -0.02, 0);
 
     this.renderer.domElement.addEventListener('pointerdown', () => {
       this.cameraTween = null;
@@ -79,7 +80,7 @@ export class SharedStageRuntime {
 
     this.standGroup = new THREE.Group();
     this.scene.add(this.standGroup);
-    this.buildWoodenStand();
+    this.buildStudioShadowFloor();
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
@@ -96,9 +97,10 @@ export class SharedStageRuntime {
 
   public getDefaultCameraPos(): THREE.Vector3 {
     const s = this.getResponsiveDistanceScale();
-    return new THREE.Vector3(0.38 * s, 0.88 * s, 5.12 * s);
+    return new THREE.Vector3(0.36 * s, 0.84 * s, 5.25 * s);
   }
 
+  /** 将无形接影地面精准对齐至当前实物底面，保留真实落地影但绝无托盘遮挡 */
   public setStandHeight(y: number): void {
     this.standGroup.position.y = y;
   }
@@ -120,7 +122,7 @@ export class SharedStageRuntime {
   public snapCameraDefault(): void {
     this.cameraTween = null;
     this.camera.position.copy(this.getDefaultCameraPos());
-    this.controls.target.set(0, -0.04, 0);
+    this.controls.target.set(0, -0.02, 0);
     this.controls.update();
   }
 
@@ -129,7 +131,7 @@ export class SharedStageRuntime {
     const offset = this.camera.position.clone().sub(this.controls.target);
     const sph = new THREE.Spherical().setFromVector3(offset);
     sph.theta += deltaAzimuth;
-    sph.phi = Math.max(0.22, Math.min(Math.PI - 0.3, sph.phi + deltaPolar));
+    sph.phi = Math.max(0.2, Math.min(Math.PI - 0.26, sph.phi + deltaPolar));
     offset.setFromSpherical(sph);
     this.camera.position.copy(this.controls.target).add(offset);
     this.controls.update();
@@ -146,64 +148,46 @@ export class SharedStageRuntime {
   }
 
   private setupLighting(): void {
-    this.scene.add(new THREE.HemisphereLight(0xf6faff, 0xd8cbb8, 0.68));
+    // 影棚天光漫反射：柔和干净，避免暗部死黑
+    this.scene.add(new THREE.HemisphereLight(0xf8fbff, 0xe2e8f0, 0.78));
 
-    // 1024x1024 柔影在移动/iPad 近景静物上清晰度极佳且 GPU 占用仅为 2048 的 1/4
-    const key = new THREE.DirectionalLight(0xfff7ed, 1.95);
-    key.position.set(4.2, 6.4, 4.6);
+    // 主棚拍柔光灯（紧致视锥 1024 柔影，兼顾高密度阴影锐度与移动端/弱 GPU 流畅帧率）
+    const key = new THREE.DirectionalLight(0xfffaf2, 2.05);
+    key.position.set(4.0, 6.8, 4.8);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
-    key.shadow.camera.near = 1;
+    key.shadow.camera.near = 1.5;
     key.shadow.camera.far = 16;
-    key.shadow.camera.left = -3.3;
-    key.shadow.camera.right = 3.3;
-    key.shadow.camera.top = 3.3;
-    key.shadow.camera.bottom = -3.3;
-    key.shadow.bias = -0.0005;
-    key.shadow.radius = 3.5;
+    key.shadow.camera.left = -2.4;
+    key.shadow.camera.right = 2.4;
+    key.shadow.camera.top = 2.4;
+    key.shadow.camera.bottom = -2.4;
+    key.shadow.bias = -0.0004;
+    key.shadow.normalBias = 0.014;
+    key.shadow.radius = 3.2;
     this.scene.add(key);
 
-    const fill = new THREE.DirectionalLight(0xdbeafe, 0.75);
-    fill.position.set(-4.6, 2.2, 2.5);
+    // 侧方柔冷补光，提亮剖面纤维与凹凸微距质感
+    const fill = new THREE.DirectionalLight(0xe0efff, 0.88);
+    fill.position.set(-4.8, 2.6, 3.2);
     this.scene.add(fill);
 
-    const rim = new THREE.DirectionalLight(0xfde68a, 0.88);
-    rim.position.set(-1.2, 2.8, -5.2);
+    // 温暖轮廓背光，勾勒实物边缘立体空气感
+    const rim = new THREE.DirectionalLight(0xfef0c7, 0.92);
+    rim.position.set(-1.0, 3.2, -5.2);
     this.scene.add(rim);
   }
 
-  private buildWoodenStand(): void {
-    const tex = createToothAndStandTextures();
-    const standPts = [
-      new THREE.Vector2(0.01, -0.24),
-      new THREE.Vector2(1.5, -0.24),
-      new THREE.Vector2(1.58, -0.19),
-      new THREE.Vector2(1.58, -0.07),
-      new THREE.Vector2(1.44, -0.02),
-      new THREE.Vector2(0.86, -0.02),
-      new THREE.Vector2(0.55, -0.1),
-      new THREE.Vector2(0.01, -0.12),
-    ];
-    const geo = new THREE.LatheGeometry(standPts, 56);
-    geo.computeVertexNormals();
-    const mat = new THREE.MeshStandardMaterial({
-      map: tex.woodAlbedo,
-      normalMap: tex.woodNormal,
-      normalScale: new THREE.Vector2(0.45, 0.45),
-      roughness: 0.68,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.receiveShadow = true;
-    mesh.castShadow = true;
-    this.standGroup.add(mesh);
-
+  /** 无形棚拍接影地面（彻底去除木托盘，保留自然柔和落地投影与接触阴影） */
+  private buildStudioShadowFloor(): void {
     const shadowPlane = new THREE.Mesh(
-      new THREE.CircleGeometry(5.5, 40),
-      new THREE.ShadowMaterial({ opacity: 0.14 })
+      new THREE.PlaneGeometry(7, 7),
+      new THREE.ShadowMaterial({ opacity: 0.16, depthWrite: false })
     );
     shadowPlane.rotation.x = -Math.PI / 2;
-    shadowPlane.position.y = -0.245;
+    shadowPlane.position.y = -0.02;
     shadowPlane.receiveShadow = true;
+    shadowPlane.renderOrder = -1;
     this.standGroup.add(shadowPlane);
   }
 
@@ -216,7 +200,7 @@ export class SharedStageRuntime {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
     if (Math.abs(this.getResponsiveDistanceScale() - prev) > 0.05) {
-      this.animateCameraTo(this.getDefaultCameraPos(), new THREE.Vector3(0, -0.04, 0));
+      this.animateCameraTo(this.getDefaultCameraPos(), new THREE.Vector3(0, -0.02, 0));
     }
   }
 

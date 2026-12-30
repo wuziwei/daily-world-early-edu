@@ -609,10 +609,11 @@ export const FRUIT_SCAN_PACK: readonly ScanItemBlueprint[] = [
     aliases: ['雪梨', '梨', '梨子', '丰水梨', '鸭梨', 'pear'],
     model: {
       url: '/models/food_pears_asian_01/food_pears_asian_01_1k.gltf',
-      targetSize: 2.45,
+      targetSize: 2.35,
       standY: -1.12,
       splitAxis: 'x',
       cutFace: 'pear',
+      onlyNodes: ['food_pears_asian_01_c'],
     },
     lookAndFeel: '表皮金黄微带细斑、汁水极其丰沛、咬起来沙脆清甜的水果。',
     intros: {
@@ -847,9 +848,10 @@ export const FRUIT_SCAN_PACK: readonly ScanItemBlueprint[] = [
     aliases: ['香蕉', '芭蕉', '弓蕉', 'banana'],
     model: {
       url: '/models/bananas/bananas_1k.gltf',
-      targetSize: 2.85,
+      targetSize: 2.65,
       standY: -1.02,
       splitAxis: 'none',
+      onlyNodes: ['bananas_bunch'],
     },
     lookAndFeel: '金黄弯曲像小船、软糯香甜、富含钾元素的日常水果。',
     intros: {

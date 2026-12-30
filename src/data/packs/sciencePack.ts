@@ -251,9 +251,10 @@ export const SCIENCE_SCAN_PACK: readonly ScanItemBlueprint[] = [
     aliases: ['望远镜', '双筒望远镜', '观鸟镜', 'binoculars'],
     model: {
       url: '/models/binoculars/binoculars_1k.gltf',
-      targetSize: 2.65,
-      defaultRotation: [0.32, 0.52, 0],
+      targetSize: 2.55,
+      defaultRotation: [0.28, 0.42, 0],
       splitAxis: 'none',
+      hideNodes: ['binoculars_strap'],
     },
     lookAndFeel: '并排连接的两根光学镜筒，配有大物镜、中央调焦轮与双目镜，把远处小鸟和山峰拉到眼前。',
     intros: {
@@ -487,9 +488,10 @@ export const SCIENCE_SCAN_PACK: readonly ScanItemBlueprint[] = [
     aliases: ['照相机', '相机', '单反', '拍照', 'camera'],
     model: {
       url: '/models/Camera_01/Camera_01_1k.gltf',
-      targetSize: 2.55,
-      defaultRotation: [0.22, -0.45, 0],
+      targetSize: 2.4,
+      defaultRotation: [0.16, -0.36, 0],
       splitAxis: 'none',
+      onlyNodes: ['Camera_01'],
     },
     lookAndFeel: '装有圆形多层玻璃镜头、快门按键和取景窗的经典照相机，一按“咔嚓”就能把珍贵瞬间永远定格！',
     intros: {

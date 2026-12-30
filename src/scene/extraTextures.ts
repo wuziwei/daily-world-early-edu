@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 
 function hash2(x: number, y: number, seed: number): number {
-  let h = (Math.imul((x * 1024) | 0, 374761393) + Math.imul((y * 1024) | 0, 668265263) + Math.imul((seed * 1024) | 0, 1442695041)) | 0;
+  let h =
+    (Math.imul((x * 1024) | 0, 374761393) +
+      Math.imul((y * 1024) | 0, 668265263) +
+      Math.imul((seed * 1024) | 0, 1442695041)) |
+    0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
@@ -40,19 +44,33 @@ function fbm(u: number, v: number, fx: number, fy: number, octaves: number, seed
   return sum / norm;
 }
 
-function toNormalMap(height: Float32Array, size: number, strength: number): THREE.CanvasTexture {
+function toNormalMap(height: Float32Array, size: number, strength: number, wrap = true): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
   const img = ctx.createImageData(size, size);
   const data = img.data;
-  const at = (x: number, y: number) => height[Math.max(0, Math.min(size - 1, y)) * size + (((x % size) + size) % size)];
+  const at = (x: number, y: number) => {
+    const sy = Math.max(0, Math.min(size - 1, y));
+    const sx = wrap ? ((x % size) + size) % size : Math.max(0, Math.min(size - 1, x));
+    return height[sy * size + sx];
+  };
 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const dx = (at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1) - (at(x - 1, y - 1) + 2 * at(x - 1, y) + at(x - 1, y + 1))) * strength;
-      const dy = (at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1) - (at(x - 1, y - 1) + 2 * at(x, y - 1) + at(x + 1, y - 1))) * strength;
+      const dx =
+        (at(x + 1, y - 1) +
+          2 * at(x + 1, y) +
+          at(x + 1, y + 1) -
+          (at(x - 1, y - 1) + 2 * at(x - 1, y) + at(x - 1, y + 1))) *
+        strength;
+      const dy =
+        (at(x - 1, y + 1) +
+          2 * at(x, y + 1) +
+          at(x + 1, y + 1) -
+          (at(x - 1, y - 1) + 2 * at(x, y - 1) + at(x + 1, y - 1))) *
+        strength;
       const inv = 1 / Math.sqrt(dx * dx + dy * dy + 1);
       const i = (y * size + x) * 4;
       data[i] = Math.round((-dx * inv * 0.5 + 0.5) * 255);
@@ -63,54 +81,90 @@ function toNormalMap(height: Float32Array, size: number, strength: number): THRE
   }
   ctx.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
+  if (wrap) {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+  }
   tex.anisotropy = 8;
   return tex;
 }
 
-/** 真实橘皮 PBR（数千油胞凹点法线 + 鲜亮自然蜜橘渐变 + 白色海绵中果皮，带单例缓存） */
+function toGrayscaleMap(values: Float32Array, size: number, wrap = true): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+  for (let i = 0; i < size * size; i++) {
+    const c = Math.max(0, Math.min(255, Math.round(values[i] * 255)));
+    const p = i * 4;
+    data[p] = c;
+    data[p + 1] = c;
+    data[p + 2] = c;
+    data[p + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  if (wrap) {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+  }
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/**
+ * 512px 真实蜜橘 PBR（4200 个油胞凹孔法线 + 蜡质粗糙度差异贴图 + 白色海绵中果皮 + 512px 汁胞果瓣，带单例缓存）
+ */
 let cachedOrangeTex: ReturnType<typeof buildOrangeTextures> | null = null;
 export function createOrangeTextures() {
   if (!cachedOrangeTex) cachedOrangeTex = buildOrangeTextures();
   return cachedOrangeTex;
 }
+
 function buildOrangeTextures() {
-  const size = 256;
+  const size = 512;
   const albedoC = document.createElement('canvas');
   albedoC.width = size;
   albedoC.height = size;
   const ctx = albedoC.getContext('2d')!;
   const img = ctx.createImageData(size, size);
   const height = new Float32Array(size * size);
+  const rough = new Float32Array(size * size);
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
-    // 真实蜜橘顶部果蒂处常带一丝自然青黄过渡，腰部与底部为饱满红橘橙
-    const stemGreen = Math.max(0, 1 - v * 6.5);
+    // 真实蜜橘顶部果蒂处常带一丝自然青黄过渡，腰部与底部为饱满暖橘橙
+    const stemGreen = Math.max(0, 1 - v * 6.8);
+    const botTint = Math.max(0, (v - 0.85) * 6.6);
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      const macro = fbm(u, v, 4, 4, 3, 19);
-      const micro = fbm(u, v, 24, 24, 2, 57);
-      height[y * size + x] = macro * 0.32 + micro * 0.68;
-      const i = (y * size + x) * 4;
-      const shift = (macro - 0.5) * 26 + (micro - 0.5) * 14;
-      const baseR = 236 * (1 - stemGreen * 0.32) + 148 * (stemGreen * 0.32);
-      const baseG = 114 * (1 - stemGreen * 0.35) + 168 * (stemGreen * 0.35);
-      const baseB = 14 * (1 - stemGreen * 0.25) + 34 * (stemGreen * 0.25);
+      const macro = fbm(u, v, 5, 5, 3, 19);
+      const mid = fbm(u, v, 14, 14, 3, 41);
+      const micro = fbm(u, v, 42, 42, 2, 57);
+      const idx = y * size + x;
+      height[idx] = macro * 0.25 + mid * 0.35 + micro * 0.4;
+      rough[idx] = 0.34 + (1 - micro) * 0.14;
+
+      const i = idx * 4;
+      const shift = (macro - 0.5) * 28 + (mid - 0.5) * 16 + (micro - 0.5) * 10;
+      const baseR = 238 * (1 - stemGreen * 0.36) + 142 * (stemGreen * 0.36) - botTint * 12;
+      const baseG = 112 * (1 - stemGreen * 0.38) + 166 * (stemGreen * 0.38) - botTint * 16;
+      const baseB = 12 * (1 - stemGreen * 0.25) + 34 * (stemGreen * 0.25);
       img.data[i] = Math.max(0, Math.min(255, Math.round(baseR + shift * 0.55)));
       img.data[i + 1] = Math.max(0, Math.min(255, Math.round(baseG + shift * 1.05)));
-      img.data[i + 2] = Math.max(0, Math.min(255, Math.round(baseB + shift * 0.45)));
+      img.data[i + 2] = Math.max(0, Math.min(255, Math.round(baseB + shift * 0.42)));
       img.data[i + 3] = 255;
     }
   }
   ctx.putImageData(img, 0, 0);
 
-  // 1400 个柑橘标志性下凹油胞毛孔
-  for (let k = 0; k < 1400; k++) {
+  // 4200 个柑橘标志性下凹油胞毛孔（凹心更深色、更哑光，孔壁带柔和蜡质高光）
+  for (let k = 0; k < 4200; k++) {
     const px = Math.floor(hash2(k, 2.3, 105) * size);
     const py = Math.floor(hash2(k, 8.7, 105) * size);
-    const rad = 1.2 + hash2(k, 13.1, 105) * 1.5;
+    const rad = 1.6 + hash2(k, 13.1, 105) * 2.2;
     const rInt = Math.ceil(rad + 1);
     for (let dy = -rInt; dy <= rInt; dy++) {
       for (let dx = -rInt; dx <= rInt; dx++) {
@@ -119,13 +173,15 @@ function buildOrangeTextures() {
           const sx = ((px + dx) % size + size) % size;
           const sy = Math.max(0, Math.min(size - 1, py + dy));
           const f = 1 - d / rad;
-          height[sy * size + sx] -= 0.58 * f * f;
+          const idx = sy * size + sx;
+          height[idx] -= 0.62 * f * f;
+          rough[idx] = Math.min(0.82, rough[idx] + 0.3 * f);
         }
       }
     }
-    ctx.fillStyle = 'rgba(194, 72, 10, 0.24)';
+    ctx.fillStyle = 'rgba(182, 62, 6, 0.22)';
     ctx.beginPath();
-    ctx.arc(px, py, rad * 0.72, 0, Math.PI * 2);
+    ctx.arc(px, py, rad * 0.68, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -133,10 +189,11 @@ function buildOrangeTextures() {
   peelAlbedo.colorSpace = THREE.SRGBColorSpace;
   peelAlbedo.wrapS = THREE.RepeatWrapping;
   peelAlbedo.anisotropy = 8;
-  const peelNormal = toNormalMap(height, size, 2.7);
+  const peelNormal = toNormalMap(height, size, 3.1, true);
+  const peelRoughness = toGrayscaleMap(rough, size, true);
 
-  // 橘皮内侧白色海绵中果皮
-  const innerSize = 192;
+  // 橘皮内侧白色海绵中果皮（256px 纤维絮状凹凸）
+  const innerSize = 256;
   const innerC = document.createElement('canvas');
   innerC.width = innerSize;
   innerC.height = innerSize;
@@ -145,10 +202,12 @@ function buildOrangeTextures() {
   const iH = new Float32Array(innerSize * innerSize);
   for (let y = 0; y < innerSize; y++) {
     for (let x = 0; x < innerSize; x++) {
-      const n = fbm(x / innerSize, y / innerSize, 16, 16, 3, 223);
+      const n1 = fbm(x / innerSize, y / innerSize, 14, 14, 3, 223);
+      const n2 = fbm(x / innerSize, y / innerSize, 36, 36, 2, 241);
+      const n = n1 * 0.65 + n2 * 0.35;
       iH[y * innerSize + x] = n;
       const i = (y * innerSize + x) * 4;
-      const t = Math.round(244 + (n - 0.5) * 18);
+      const t = Math.round(246 + (n - 0.5) * 20);
       iImg.data[i] = Math.min(255, t);
       iImg.data[i + 1] = Math.min(255, t - 5);
       iImg.data[i + 2] = Math.min(255, t - 16);
@@ -158,10 +217,11 @@ function buildOrangeTextures() {
   iCtx.putImageData(iImg, 0, 0);
   const innerAlbedo = new THREE.CanvasTexture(innerC);
   innerAlbedo.colorSpace = THREE.SRGBColorSpace;
-  const innerNormal = toNormalMap(iH, innerSize, 2.2);
+  innerAlbedo.anisotropy = 8;
+  const innerNormal = toNormalMap(iH, innerSize, 2.5, true);
 
-  // 真实橘子果瓣贴图：透亮饱满的橙色汁胞底纹 + 半透明乳白色网状橘络纤维脉络
-  const segSize = 256;
+  // 512px 真实橘子果瓣贴图：饱满透亮梭形汁胞底纹 + 乳白色网状细橘络脉络
+  const segSize = 512;
   const segC = document.createElement('canvas');
   segC.width = segSize;
   segC.height = segSize;
@@ -173,16 +233,16 @@ function buildOrangeTextures() {
     const v = y / segSize;
     for (let x = 0; x < segSize; x++) {
       const u = x / segSize;
-      // 细密纺锤形汁胞颗粒纹
-      const cell = fbm(u, v, 18, 28, 2, 317);
-      const gloss = fbm(u, v, 6, 8, 2, 349);
-      // 边缘泛起薄薄白膜（橘瓣天然的半透明白囊衣质感）
-      const edgeMembrane = Math.pow(Math.abs(u - 0.5) * 2, 2.4) * 0.45;
-      segH[y * segSize + x] = cell * 0.7 + gloss * 0.3;
+      // 细密饱满纺锤汁胞颗粒纹
+      const cell = fbm(u, v, 24, 38, 3, 317);
+      const gloss = fbm(u, v, 8, 10, 2, 349);
+      // 边缘半透明薄白囊衣
+      const edgeMembrane = Math.pow(Math.abs(u - 0.5) * 2, 2.2) * 0.48;
+      segH[y * segSize + x] = cell * 0.72 + gloss * 0.28;
       const idx = (y * segSize + x) * 4;
-      const r = Math.round((248 + (cell - 0.5) * 22) * (1 - edgeMembrane) + 252 * edgeMembrane);
-      const g = Math.round((142 + (cell - 0.5) * 32) * (1 - edgeMembrane) + 244 * edgeMembrane);
-      const b = Math.round((22 + (cell - 0.5) * 18) * (1 - edgeMembrane) + 228 * edgeMembrane);
+      const r = Math.round((248 + (cell - 0.5) * 26) * (1 - edgeMembrane) + 253 * edgeMembrane);
+      const g = Math.round((138 + (cell - 0.5) * 36) * (1 - edgeMembrane) + 245 * edgeMembrane);
+      const b = Math.round((18 + (cell - 0.5) * 18) * (1 - edgeMembrane) + 226 * edgeMembrane);
       sImg.data[idx] = Math.max(0, Math.min(255, r));
       sImg.data[idx + 1] = Math.max(0, Math.min(255, g));
       sImg.data[idx + 2] = Math.max(0, Math.min(255, b));
@@ -191,17 +251,17 @@ function buildOrangeTextures() {
   }
   sCtx.putImageData(sImg, 0, 0);
 
-  // 在橘瓣表面绘制自然纤细的分叉白色橘络脉络（非塑料粗管！）
-  sCtx.strokeStyle = 'rgba(255, 251, 240, 0.56)';
-  for (let i = 0; i < 16; i++) {
+  // 纤细自然分叉白色橘络维管束脉络
+  for (let i = 0; i < 28; i++) {
     let cx = hash2(i, 1.3, 411) * segSize;
     let cy = 0;
-    sCtx.lineWidth = 0.8 + hash2(i, 2.9, 411) * 1.4;
+    sCtx.strokeStyle = `rgba(255, 250, 238, ${0.34 + hash2(i, 5.1, 411) * 0.3})`;
+    sCtx.lineWidth = 1.0 + hash2(i, 2.9, 411) * 1.8;
     sCtx.beginPath();
     sCtx.moveTo(cx, cy);
-    for (let step = 1; step <= 14; step++) {
-      cy = (step / 14) * segSize;
-      cx += (hash2(i * 7 + step, step, 431) - 0.5) * 16;
+    for (let step = 1; step <= 18; step++) {
+      cy = (step / 18) * segSize;
+      cx += (hash2(i * 7 + step, step, 431) - 0.5) * 24;
       sCtx.lineTo(cx, cy);
     }
     sCtx.stroke();
@@ -211,11 +271,12 @@ function buildOrangeTextures() {
   segmentAlbedo.colorSpace = THREE.SRGBColorSpace;
   segmentAlbedo.wrapS = THREE.RepeatWrapping;
   segmentAlbedo.anisotropy = 8;
-  const segmentNormal = toNormalMap(segH, segSize, 1.65);
+  const segmentNormal = toNormalMap(segH, segSize, 1.9, true);
 
   return {
     peelAlbedo,
     peelNormal,
+    peelRoughness,
     innerAlbedo,
     innerNormal,
     segmentAlbedo,
@@ -223,6 +284,7 @@ function buildOrangeTextures() {
     dispose: () => {
       peelAlbedo.dispose();
       peelNormal.dispose();
+      peelRoughness.dispose();
       innerAlbedo.dispose();
       innerNormal.dispose();
       segmentAlbedo.dispose();
@@ -231,40 +293,48 @@ function buildOrangeTextures() {
   };
 }
 
-/** 真实核桃木质沟壑外壳 + 脑回核桃仁 PBR（带单例缓存） */
+/**
+ * 512px 真实核桃木质深沟壑外壳 + 纹理木质内壁 + 琥珀薄皮脑回核桃仁 PBR（带单例缓存）
+ */
 let cachedWalnutTex: ReturnType<typeof buildWalnutTextures> | null = null;
 export function createWalnutTextures() {
   if (!cachedWalnutTex) cachedWalnutTex = buildWalnutTextures();
   return cachedWalnutTex;
 }
+
 function buildWalnutTextures() {
-  const size = 256;
+  const size = 512;
   const shellC = document.createElement('canvas');
   shellC.width = size;
   shellC.height = size;
   const sCtx = shellC.getContext('2d')!;
   const sImg = sCtx.createImageData(size, size);
   const sH = new Float32Array(size * size);
+  const sRough = new Float32Array(size * size);
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      // 脊状扭曲噪声模拟核桃壳标志性木质深沟壑
-      const warpX = fbm(u, v, 5, 5, 3, 31) * 0.25;
-      const warpY = fbm(u, v, 5, 5, 3, 73) * 0.25;
-      const ridgeRaw = fbm(u + warpX, v + warpY, 9, 7, 3, 149);
+      // 脊状扭曲噪声 + 深坑木质微孔，模拟核桃壳标志性干木立体深沟壑
+      const warpX = fbm(u, v, 6, 6, 3, 31) * 0.24;
+      const warpY = fbm(u, v, 6, 6, 3, 73) * 0.24;
+      const ridgeRaw = fbm(u + warpX, v + warpY, 10, 8, 4, 149);
       const ridge = 1 - Math.abs(ridgeRaw * 2 - 1);
-      const pit = fbm(u, v, 24, 24, 2, 211);
-      const h = ridge * ridge * 0.72 + pit * 0.28;
-      sH[y * size + x] = h;
+      const secondary = fbm(u * 1.4 - warpY * 0.6, v * 1.2 + warpX * 0.6, 18, 16, 3, 193);
+      const pore = fbm(u, v, 48, 48, 2, 211);
+      const h = ridge * ridge * 0.62 + secondary * 0.22 + pore * 0.16;
+      const idx = y * size + x;
+      sH[idx] = h;
+      // 凸脊温润微光(0.62)，深沟哑光暗影(0.95)
+      sRough[idx] = 0.96 - h * 0.34;
 
-      const idx = (y * size + x) * 4;
-      // 凸脊浅棕温暖，凹沟深褐有天然立体影
-      sImg.data[idx] = Math.round(124 + h * 76);
-      sImg.data[idx + 1] = Math.round(86 + h * 62);
-      sImg.data[idx + 2] = Math.round(52 + h * 42);
-      sImg.data[idx + 3] = 255;
+      const pi = idx * 4;
+      const ao = 0.56 + h * 0.58;
+      sImg.data[pi] = Math.max(0, Math.min(255, Math.round((152 + h * 54) * ao)));
+      sImg.data[pi + 1] = Math.max(0, Math.min(255, Math.round((108 + h * 46) * ao)));
+      sImg.data[pi + 2] = Math.max(0, Math.min(255, Math.round((66 + h * 34) * ao)));
+      sImg.data[pi + 3] = 255;
     }
   }
   sCtx.putImageData(sImg, 0, 0);
@@ -272,29 +342,68 @@ function buildWalnutTextures() {
   shellAlbedo.colorSpace = THREE.SRGBColorSpace;
   shellAlbedo.wrapS = THREE.RepeatWrapping;
   shellAlbedo.anisotropy = 8;
-  const shellNormal = toNormalMap(sH, size, 4.2);
+  const shellNormal = toNormalMap(sH, size, 4.8, true);
+  const shellRoughness = toGrayscaleMap(sRough, size, true);
 
-  // 核桃仁琥珀薄种皮与脑回沟壑纹理
-  const kSize = 256;
+  // 核桃内壁与壳壁断口纹理（温暖纤维木质内衬，告别纯色塑料内壳）
+  const inSize = 256;
+  const inC = document.createElement('canvas');
+  inC.width = inSize;
+  inC.height = inSize;
+  const inCtx = inC.getContext('2d')!;
+  const inImg = inCtx.createImageData(inSize, inSize);
+  const inH = new Float32Array(inSize * inSize);
+  for (let y = 0; y < inSize; y++) {
+    const v = y / inSize;
+    for (let x = 0; x < inSize; x++) {
+      const u = x / inSize;
+      const grain = fbm(u, v, 8, 22, 3, 277);
+      const speck = fbm(u, v, 32, 32, 2, 293);
+      const h = grain * 0.65 + speck * 0.35;
+      inH[y * inSize + x] = h;
+      const i = (y * inSize + x) * 4;
+      inImg.data[i] = Math.round(186 + (h - 0.5) * 46);
+      inImg.data[i + 1] = Math.round(146 + (h - 0.5) * 42);
+      inImg.data[i + 2] = Math.round(102 + (h - 0.5) * 34);
+      inImg.data[i + 3] = 255;
+    }
+  }
+  inCtx.putImageData(inImg, 0, 0);
+  const shellInnerAlbedo = new THREE.CanvasTexture(inC);
+  shellInnerAlbedo.colorSpace = THREE.SRGBColorSpace;
+  shellInnerAlbedo.wrapS = THREE.RepeatWrapping;
+  shellInnerAlbedo.wrapT = THREE.RepeatWrapping;
+  shellInnerAlbedo.anisotropy = 8;
+  const shellInnerNormal = toNormalMap(inH, inSize, 2.2, true);
+
+  // 512px 核桃仁琥珀薄种皮与细腻脑回脉纹
+  const kSize = 512;
   const kC = document.createElement('canvas');
   kC.width = kSize;
   kC.height = kSize;
   const kCtx = kC.getContext('2d')!;
   const kImg = kCtx.createImageData(kSize, kSize);
   const kH = new Float32Array(kSize * kSize);
+  const kRough = new Float32Array(kSize * kSize);
   for (let y = 0; y < kSize; y++) {
     const v = y / kSize;
     for (let x = 0; x < kSize; x++) {
       const u = x / kSize;
       const w = fbm(u, v, 6, 6, 3, 401);
-      const fold = Math.sin((u * 10 + w * 4.5) * Math.PI) * 0.5 + 0.5;
-      const fine = fbm(u, v, 20, 20, 2, 433);
-      const h = fold * 0.65 + fine * 0.35;
-      kH[y * kSize + x] = h;
-      const i = (y * kSize + x) * 4;
-      kImg.data[i] = Math.round(176 + h * 54);
-      kImg.data[i + 1] = Math.round(126 + h * 50);
-      kImg.data[i + 2] = Math.round(68 + h * 38);
+      const fold = Math.sin((u * 12 + w * 5.2) * Math.PI) * 0.5 + 0.5;
+      const vein = Math.pow(1 - Math.abs(fbm(u, v, 18, 18, 2, 421) * 2 - 1), 4);
+      const fine = fbm(u, v, 34, 34, 2, 433);
+      const h = fold * 0.58 + fine * 0.3 + vein * 0.12;
+      const idx = y * kSize + x;
+      kH[idx] = h;
+      // 核桃仁薄皮带淡淡油脂光泽(0.46)，褶皱沟底偏哑光(0.78)
+      kRough[idx] = 0.78 - h * 0.3;
+      const i = idx * 4;
+      const veinDark = vein * 28;
+      // 更饱满温润的焦糖琥珀核桃仁薄种皮，与浅色干木外壳形成自然食欲对比
+      kImg.data[i] = Math.max(0, Math.min(255, Math.round(164 + h * 62 - veinDark)));
+      kImg.data[i + 1] = Math.max(0, Math.min(255, Math.round(104 + h * 54 - veinDark * 0.85)));
+      kImg.data[i + 2] = Math.max(0, Math.min(255, Math.round(44 + h * 40 - veinDark * 0.55)));
       kImg.data[i + 3] = 255;
     }
   }
@@ -302,193 +411,164 @@ function buildWalnutTextures() {
   const kernelAlbedo = new THREE.CanvasTexture(kC);
   kernelAlbedo.colorSpace = THREE.SRGBColorSpace;
   kernelAlbedo.wrapS = THREE.RepeatWrapping;
-  const kernelNormal = toNormalMap(kH, kSize, 3.1);
+  kernelAlbedo.anisotropy = 8;
+  const kernelNormal = toNormalMap(kH, kSize, 3.6, true);
+  const kernelRoughness = toGrayscaleMap(kRough, kSize, true);
 
   return {
     shellAlbedo,
     shellNormal,
+    shellRoughness,
+    shellInnerAlbedo,
+    shellInnerNormal,
     kernelAlbedo,
     kernelNormal,
+    kernelRoughness,
     dispose: () => {
       shellAlbedo.dispose();
       shellNormal.dispose();
+      shellRoughness.dispose();
+      shellInnerAlbedo.dispose();
+      shellInnerNormal.dispose();
       kernelAlbedo.dispose();
       kernelNormal.dispose();
+      kernelRoughness.dispose();
     },
   };
 }
 
-/** 真实红富士苹果条纹果皮（含果点）+ 五角星果心横切面 PBR（带单例缓存） */
-let cachedAppleTex: ReturnType<typeof buildAppleTextures> | null = null;
-export function createAppleTextures() {
-  if (!cachedAppleTex) cachedAppleTex = buildAppleTextures();
-  return cachedAppleTex;
-}
-function buildAppleTextures() {
-  const size = 256;
-  const skinC = document.createElement('canvas');
-  skinC.width = size;
-  skinC.height = size;
-  const ctx = skinC.getContext('2d')!;
-  const img = ctx.createImageData(size, size);
-  const h = new Float32Array(size * size);
-
-  for (let y = 0; y < size; y++) {
-    const v = y / size;
-    // 顶部果洼和底部略泛自然嫩黄绿底色
-    const poleGreen = Math.pow(Math.abs(v * 2 - 1), 3.6);
-    for (let x = 0; x < size; x++) {
-      const u = x / size;
-      // 红富士标志性纵向红黄细条纹
-      const stripe = fbm(u, v * 0.18, 28, 3, 3, 521);
-      const blush = fbm(u, v, 3, 3, 2, 577);
-      const redAmt = Math.max(0, Math.min(1, 0.35 + stripe * 0.55 + blush * 0.35 - poleGreen * 0.72));
-      h[y * size + x] = fbm(u, v, 18, 18, 2, 601) * 0.5;
-
-      const i = (y * size + x) * 4;
-      const r = Math.round(224 * (1 - redAmt) + 194 * redAmt);
-      const g = Math.round(202 * (1 - redAmt) + 34 * redAmt);
-      const b = Math.round(108 * (1 - redAmt) + 32 * redAmt);
-      img.data[i] = r;
-      img.data[i + 1] = g;
-      img.data[i + 2] = b;
-      img.data[i + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-
-  // 数百个真实苹果表皮呼吸果点（Lenticels）
-  for (let k = 0; k < 560; k++) {
-    const px = hash2(k, 1.7, 641) * size;
-    const py = (0.1 + hash2(k, 5.9, 641) * 0.8) * size;
-    const rad = 0.8 + hash2(k, 9.3, 641) * 1.1;
-    ctx.fillStyle = 'rgba(248, 232, 178, 0.58)';
-    ctx.beginPath();
-    ctx.arc(px, py, rad, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  const skinAlbedo = new THREE.CanvasTexture(skinC);
-  skinAlbedo.colorSpace = THREE.SRGBColorSpace;
-  skinAlbedo.wrapS = THREE.RepeatWrapping;
-  skinAlbedo.anisotropy = 8;
-  const skinNormal = toNormalMap(h, size, 0.75);
-
-  // 苹果横切面（细腻乳白果肉 + 10 个维管束微点 + 中心五角星果心轮廓）
-  const cutSize = 384;
-  const cutC = document.createElement('canvas');
-  cutC.width = cutSize;
-  cutC.height = cutSize;
-  const cCtx = cutC.getContext('2d')!;
-  const half = cutSize / 2;
-
-  const grad = cCtx.createRadialGradient(half, half, 12, half, half, half);
-  grad.addColorStop(0, '#F5E7B8');
-  grad.addColorStop(0.26, '#FAF4DC');
-  grad.addColorStop(0.86, '#FEFCEB');
-  grad.addColorStop(0.96, '#F4E5BF');
-  grad.addColorStop(1, '#C42B24');
-  cCtx.fillStyle = grad;
-  cCtx.fillRect(0, 0, cutSize, cutSize);
-
-  // 外围 10 个淡淡维管束环点
-  cCtx.strokeStyle = 'rgba(182, 198, 122, 0.35)';
-  cCtx.lineWidth = 2;
-  cCtx.beginPath();
-  cCtx.arc(half, half, half * 0.44, 0, Math.PI * 2);
-  cCtx.stroke();
-
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2;
-    cCtx.fillStyle = 'rgba(154, 172, 92, 0.55)';
-    cCtx.beginPath();
-    cCtx.arc(half + Math.cos(a) * half * 0.44, half + Math.sin(a) * half * 0.44, 3.2, 0, Math.PI * 2);
-    cCtx.fill();
-  }
-
-  // 清晰柔美的五角星果室轮廓
-  cCtx.fillStyle = 'rgba(218, 192, 126, 0.48)';
-  cCtx.strokeStyle = 'rgba(168, 134, 68, 0.72)';
-  cCtx.lineWidth = 2.4;
-  cCtx.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
-    const rad = i % 2 === 0 ? half * 0.3 : half * 0.12;
-    const x = half + Math.cos(a) * rad;
-    const y = half + Math.sin(a) * rad;
-    if (i === 0) cCtx.moveTo(x, y);
-    else cCtx.lineTo(x, y);
-  }
-  cCtx.closePath();
-  cCtx.fill();
-  cCtx.stroke();
-
-  const cutAlbedo = new THREE.CanvasTexture(cutC);
-  cutAlbedo.colorSpace = THREE.SRGBColorSpace;
-  cutAlbedo.anisotropy = 8;
-
-  return {
-    skinAlbedo,
-    skinNormal,
-    cutAlbedo,
-    dispose: () => {
-      skinAlbedo.dispose();
-      skinNormal.dispose();
-      cutAlbedo.dispose();
-    },
-  };
+/**
+ * 512px 真实牙齿解剖 PBR：珍珠象牙釉质（含颈部暖色过渡与釉面横纹）+ 放射牙本质小管剖面纹理 + 柔润牙龈微纹理
+ */
+let cachedToothTex: ReturnType<typeof buildToothTextures> | null = null;
+export function createToothTextures() {
+  if (!cachedToothTex) cachedToothTex = buildToothTextures();
+  return cachedToothTex;
 }
 
-/** 真实牙齿牙釉质珍珠质感 + 榉木展台贴图（带单例缓存） */
-let cachedToothStandTex: ReturnType<typeof buildToothAndStandTextures> | null = null;
-export function createToothAndStandTextures() {
-  if (!cachedToothStandTex) cachedToothStandTex = buildToothAndStandTextures();
-  return cachedToothStandTex;
-}
-function buildToothAndStandTextures() {
-  const size = 192;
+function buildToothTextures() {
+  // 1. 牙釉质珍珠白-象牙暖渐变 + 微弱发育横纹（Perikymata）
+  const size = 512;
+  const eC = document.createElement('canvas');
+  eC.width = size;
+  eC.height = size;
+  const eCtx = eC.getContext('2d')!;
+  const eImg = eCtx.createImageData(size, size);
   const enamelH = new Float32Array(size * size);
-  const woodC = document.createElement('canvas');
-  woodC.width = size;
-  woodC.height = size;
-  const wCtx = woodC.getContext('2d')!;
-  const wImg = wCtx.createImageData(size, size);
-  const woodH = new Float32Array(size * size);
 
   for (let y = 0; y < size; y++) {
-    const v = y / size;
+    const v = y / size; // 0 咬合面尖端 -> 1 牙颈部
+    const cervicalWarmth = Math.pow(Math.max(0, v - 0.35) / 0.65, 1.4);
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      enamelH[y * size + x] = fbm(u, v, 8, 22, 2, 711) * 0.45;
-      const warp = fbm(u, v, 3, 3, 2, 811) * 0.25;
-      const ring = Math.sin((u * 9 + warp * 5) * Math.PI * 2) * 0.5 + 0.5;
-      const grain = fbm(u, v, 20, 4, 2, 829);
-      const val = ring * 0.65 + grain * 0.35;
-      woodH[y * size + x] = val;
-      const i = (y * size + x) * 4;
-      wImg.data[i] = Math.round(218 + (val - 0.5) * 26);
-      wImg.data[i + 1] = Math.round(194 + (val - 0.5) * 24);
-      wImg.data[i + 2] = Math.round(162 + (val - 0.5) * 22);
-      wImg.data[i + 3] = 255;
+      const perikymata = Math.sin(v * Math.PI * 38) * 0.16;
+      const fine = fbm(u, v, 10, 26, 3, 711);
+      const idx = y * size + x;
+      enamelH[idx] = fine * 0.55 + perikymata * 0.45 + 0.5;
+
+      const pi = idx * 4;
+      const microTone = (fine - 0.5) * 6;
+      // 牙冠顶端偏珍珠乳白微蓝透光，靠近牙龈颈部微泛天然暖象牙黄
+      eImg.data[pi] = Math.max(0, Math.min(255, Math.round(252 - cervicalWarmth * 4 + microTone)));
+      eImg.data[pi + 1] = Math.max(0, Math.min(255, Math.round(250 - cervicalWarmth * 12 + microTone)));
+      eImg.data[pi + 2] = Math.max(0, Math.min(255, Math.round(244 - cervicalWarmth * 28 + microTone)));
+      eImg.data[pi + 3] = 255;
     }
   }
-  wCtx.putImageData(wImg, 0, 0);
+  eCtx.putImageData(eImg, 0, 0);
+  const enamelAlbedo = new THREE.CanvasTexture(eC);
+  enamelAlbedo.colorSpace = THREE.SRGBColorSpace;
+  enamelAlbedo.wrapS = THREE.RepeatWrapping;
+  enamelAlbedo.anisotropy = 8;
+  const enamelNormal = toNormalMap(enamelH, size, 0.38, true);
 
-  const enamelNormal = toNormalMap(enamelH, size, 0.35);
-  const woodAlbedo = new THREE.CanvasTexture(woodC);
-  woodAlbedo.colorSpace = THREE.SRGBColorSpace;
-  woodAlbedo.wrapS = THREE.RepeatWrapping;
-  woodAlbedo.wrapT = THREE.RepeatWrapping;
-  const woodNormal = toNormalMap(woodH, size, 0.75);
+  // 2. 512px 真实牙本质纵剖面 PBR（从髓腔向外放射的 S 形微细牙本质小管 + 温润淡金象牙质感）
+  const dC = document.createElement('canvas');
+  dC.width = size;
+  dC.height = size;
+  const dCtx = dC.getContext('2d')!;
+  const dImg = dCtx.createImageData(size, size);
+  const dentinH = new Float32Array(size * size);
+
+  const cx = size * 0.5;
+  const cy = size * 0.58; // 髓腔中心偏向解剖坐标中下部
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (x - cx) / (size * 0.5);
+      const dy = (y - cy) / (size * 0.5);
+      const r = Math.hypot(dx, dy);
+      const ang = Math.atan2(dy, dx);
+      // 牙本质微细放射状小管（Dentinal Tubules）+ 轻微生长线（Owen's contour lines）
+      const tubule = Math.sin(ang * 96 + Math.sin(r * 7) * 1.4) * 0.5 + 0.5;
+      const growthBand = Math.sin(r * 22) * 0.5 + 0.5;
+      const grain = fbm(x / size, y / size, 16, 16, 3, 761);
+      const idx = y * size + x;
+      dentinH[idx] = tubule * 0.45 + growthBand * 0.25 + grain * 0.3;
+
+      // 靠近髓腔更温润微暖，向外靠近釉牙本质界偏淡奶黄
+      const coreTint = Math.exp(-r * r * 3.8);
+      const pi = idx * 4;
+      const rCol = 246 - coreTint * 10 + (tubule - 0.5) * 10 + (grain - 0.5) * 8;
+      const gCol = 228 - coreTint * 24 + (tubule - 0.5) * 12 + (growthBand - 0.5) * 8;
+      const bCol = 166 - coreTint * 26 + (tubule - 0.5) * 10;
+      dImg.data[pi] = Math.max(0, Math.min(255, Math.round(rCol)));
+      dImg.data[pi + 1] = Math.max(0, Math.min(255, Math.round(gCol)));
+      dImg.data[pi + 2] = Math.max(0, Math.min(255, Math.round(bCol)));
+      dImg.data[pi + 3] = 255;
+    }
+  }
+  dCtx.putImageData(dImg, 0, 0);
+  const dentinCutAlbedo = new THREE.CanvasTexture(dC);
+  dentinCutAlbedo.colorSpace = THREE.SRGBColorSpace;
+  dentinCutAlbedo.anisotropy = 8;
+  const dentinCutNormal = toNormalMap(dentinH, size, 1.35, false);
+
+  // 3. 256px 柔润健康粉红牙龈微点彩（Gingival Stippling，真实健康牙龈带细腻橘皮状微点彩）
+  const gSize = 256;
+  const gC = document.createElement('canvas');
+  gC.width = gSize;
+  gC.height = gSize;
+  const gCtx = gC.getContext('2d')!;
+  const gImg = gCtx.createImageData(gSize, gSize);
+  const gumH = new Float32Array(gSize * gSize);
+  for (let y = 0; y < gSize; y++) {
+    const v = y / gSize;
+    for (let x = 0; x < gSize; x++) {
+      const u = x / gSize;
+      const stipple = fbm(u, v, 34, 24, 2, 839);
+      const vascular = fbm(u, v, 8, 6, 3, 863);
+      const idx = y * gSize + x;
+      gumH[idx] = stipple * 0.65 + vascular * 0.35;
+      const pi = idx * 4;
+      // 龈缘偏浅健康珊瑚粉，向牙根下方渐变为稍深的湿润玫瑰粉
+      const depth = v * 0.6;
+      gImg.data[pi] = Math.max(0, Math.min(255, Math.round(240 - depth * 18 + (vascular - 0.5) * 14)));
+      gImg.data[pi + 1] = Math.max(0, Math.min(255, Math.round(136 - depth * 24 + (stipple - 0.5) * 12)));
+      gImg.data[pi + 2] = Math.max(0, Math.min(255, Math.round(160 - depth * 20 + (vascular - 0.5) * 12)));
+      gImg.data[pi + 3] = 255;
+    }
+  }
+  gCtx.putImageData(gImg, 0, 0);
+  const gumAlbedo = new THREE.CanvasTexture(gC);
+  gumAlbedo.colorSpace = THREE.SRGBColorSpace;
+  gumAlbedo.wrapS = THREE.RepeatWrapping;
+  gumAlbedo.anisotropy = 8;
+  const gumNormal = toNormalMap(gumH, gSize, 0.72, true);
 
   return {
+    enamelAlbedo,
     enamelNormal,
-    woodAlbedo,
-    woodNormal,
+    dentinCutAlbedo,
+    dentinCutNormal,
+    gumAlbedo,
+    gumNormal,
     dispose: () => {
+      enamelAlbedo.dispose();
       enamelNormal.dispose();
-      woodAlbedo.dispose();
-      woodNormal.dispose();
+      dentinCutAlbedo.dispose();
+      dentinCutNormal.dispose();
+      gumAlbedo.dispose();
+      gumNormal.dispose();
     },
   };
 }
