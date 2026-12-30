@@ -579,13 +579,29 @@ class EarlyEduApp {
     }
   }
 
+  private readonly maxCachedRealScans = 14;
+
   private ensureRealScanScene(itemId: string): RealScanScene | null {
     if (!this.runtime) return null;
     const cached = this.realScanCache.get(itemId);
-    if (cached) return cached;
+    if (cached) {
+      // 刷新 LRU 热度顺序，常用物品 0ms 瞬切
+      this.realScanCache.delete(itemId);
+      this.realScanCache.set(itemId, cached);
+      return cached;
+    }
 
     const modelConfig = getRealScanModelConfig(itemId);
     if (!modelConfig) return null;
+
+    // 超出缓存上限时优雅淘汰最早未使用的 3D 场景并释放显存（保障 iPhone / iPad 流畅浏览 130+ 物品）
+    while (this.realScanCache.size >= this.maxCachedRealScans) {
+      const oldestKey = this.realScanCache.keys().next().value;
+      if (!oldestKey || oldestKey === itemId) break;
+      const oldestScene = this.realScanCache.get(oldestKey);
+      this.realScanCache.delete(oldestKey);
+      oldestScene?.dispose();
+    }
 
     const scene = new RealScanScene(this.runtime, itemId, modelConfig, {
       onStateChange: (s: GenericSceneState) => {

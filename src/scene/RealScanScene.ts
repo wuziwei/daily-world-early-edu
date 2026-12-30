@@ -591,8 +591,8 @@ export class RealScanScene {
     } else if (this.state.isSplitOpen) {
       const s = this.runtime.getResponsiveDistanceScale();
       if (this.config.splitAxis === 'y') {
-        // 水平横切（苹果 / 洋葱）：优雅俯视五角星与同心圆切面
-        this.runtime.animateCameraTo(new THREE.Vector3(0.32 * s, 2.55 * s, 3.85 * s), new THREE.Vector3(0, 0.08, 0));
+        // 水平横切（苹果 / 洋葱 / 西红柿 / 南瓜）：舒展俯视切面，确保抬起的上半盖完整留白不切顶边
+        this.runtime.animateCameraTo(new THREE.Vector3(0.32 * s, 2.95 * s, 4.95 * s), new THREE.Vector3(0, 0.24, 0));
       } else {
         // 垂直纵切：切面已优雅翻向镜头，镜头保持舒展构图，完整展示双面果肉与果核且不压标题
         this.runtime.animateCameraTo(new THREE.Vector3(0.0, 0.45 * s, 5.15 * s), new THREE.Vector3(0, -0.02, 0));
@@ -720,9 +720,9 @@ export class RealScanScene {
 
     if (showingSplit) {
       if (this.config.splitAxis === 'y') {
-        // 水平横切（苹果 / 洋葱）：上半抬起并后仰露出切面，下半稳稳展示完整五角星/同心圆
-        this.halfA.position.set(0, this.splitAnim * 0.88, -this.splitAnim * 0.58);
-        this.halfA.rotation.set(-this.splitAnim * 0.82, 0, 0);
+        // 水平横切（苹果 / 洋葱 / 西红柿 / 南瓜）：上半轻盈抬起并后仰露出切面，留足顶部构图空间
+        this.halfA.position.set(0, this.splitAnim * 0.76, -this.splitAnim * 0.56);
+        this.halfA.rotation.set(-this.splitAnim * 0.76, 0, 0);
         this.halfB.position.set(0, 0, 0);
         this.halfB.rotation.set(0, 0, 0);
 
@@ -825,6 +825,40 @@ export class RealScanScene {
     const dom = this.runtime.renderer.domElement;
     dom.removeEventListener('pointerdown', this.onPointerDownBound);
     dom.removeEventListener('pointerup', this.onPointerUpBound);
+
+    const disposedGeos = new Set<THREE.BufferGeometry>();
+    const disposedMats = new Set<THREE.Material>();
+    const disposedTex = new Set<THREE.Texture>();
+
+    const disposeMat = (m: THREE.Material) => {
+      if (disposedMats.has(m)) return;
+      disposedMats.add(m);
+      const std = m as unknown as Record<string, unknown>;
+      for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap']) {
+        const val = std[key];
+        if (val instanceof THREE.Texture && !disposedTex.has(val)) {
+          disposedTex.add(val);
+          val.dispose();
+        }
+      }
+      m.dispose();
+    };
+
+    this.root.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.geometry && !disposedGeos.has(mesh.geometry)) {
+          disposedGeos.add(mesh.geometry);
+          mesh.geometry.dispose();
+        }
+        if (Array.isArray(mesh.material)) mesh.material.forEach(disposeMat);
+        else if (mesh.material) disposeMat(mesh.material);
+      }
+    });
+    this.capMaterials.forEach(disposeMat);
+    this.materials = [];
+    this.capMaterials = [];
+    this.stencilMeshes = [];
     this.runtime.scene.remove(this.root);
   }
 }

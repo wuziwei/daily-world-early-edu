@@ -10,6 +10,8 @@ import { KITCHEN_GARDEN_SCAN_PACK } from './packs/kitchenGardenPack.ts';
 import { DAILY_TOOLS_SCAN_PACK } from './packs/dailyToolsPack.ts';
 import { FRESH_PRODUCE_SCAN_PACK } from './packs/freshProducePack.ts';
 import { BAKERY_TABLE_SCAN_PACK } from './packs/bakeryTablePack.ts';
+import { ORCHARD_HARVEST_SCAN_PACK } from './packs/orchardHarvestPack.ts';
+import { DAIRY_BAKERY_SCAN_PACK } from './packs/dairyBakeryPack.ts';
 import {
   buildItemDefinition,
   buildMultilingualLexicon,
@@ -41,6 +43,8 @@ export const ALL_SCAN_BLUEPRINTS: readonly ScanItemBlueprint[] = [
   ...DAILY_TOOLS_SCAN_PACK,
   ...FRESH_PRODUCE_SCAN_PACK,
   ...BAKERY_TABLE_SCAN_PACK,
+  ...ORCHARD_HARVEST_SCAN_PACK,
+  ...DAIRY_BAKERY_SCAN_PACK,
 ];
 
 /** 红富士苹果沿用独立精品科普定义，在此统一登记其 CC0 实拍扫描 3D 场景配置 */

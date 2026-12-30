@@ -587,8 +587,11 @@ export class SoundAndSpeechEngine {
       case 'corn':
       case 'garlic':
       case 'waffle':
-      case 'grape': {
-        // 鲜蔬/华夫饼清脆爽口「咔嚓」质感微音效
+      case 'grape':
+      case 'bok_choy':
+      case 'chocolate':
+      case 'naan': {
+        // 鲜蔬/烘焙/巧克力清脆爽口「咔嚓」质感微音效
         if (!this.noiseBuffer) return false;
         [0, 0.065].forEach((offset, idx) => {
           const noise = ctx.createBufferSource();
@@ -603,6 +606,29 @@ export class SoundAndSpeechEngine {
           noise.connect(filter).connect(gain).connect(ctx.destination);
           noise.start(now + offset);
           noise.stop(now + offset + 0.055);
+        });
+        return true;
+      }
+
+      case 'milk':
+      case 'yogurt':
+      case 'jam':
+      case 'salmon': {
+        // 鲜奶/酸奶/果酱/三文鱼柔润气泡水滴「咕嘟-啵」微音效
+        [
+          { f0: 360, f1: 720, t: 0, dur: 0.09 },
+          { f0: 480, f1: 920, t: 0.1, dur: 0.08 },
+        ].forEach(({ f0, f1, t, dur }) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(f0, now + t);
+          osc.frequency.exponentialRampToValueAtTime(f1, now + t + dur);
+          gain.gain.setValueAtTime(0.14, now + t);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + t + dur + 0.01);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(now + t);
+          osc.stop(now + t + dur + 0.02);
         });
         return true;
       }
