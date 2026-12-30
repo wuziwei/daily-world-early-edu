@@ -51,6 +51,17 @@
             鸡蛋 ▾
           </button>
 
+          <button type="button" id="btn-game-mode" class="game-toggle-btn" aria-pressed="false" title="进入 3D 互动学习游戏">
+            🎮 互动游戏
+          </button>
+
+          <div id="progress-badge" class="progress-badge desktop-only" title="累计获得星星与已探索日常万物">
+            <span aria-hidden="true">⭐</span>
+            <strong id="badge-stars">0</strong>
+            <span class="progress-sep" aria-hidden="true">·</span>
+            <span id="badge-explored">1/50</span>
+          </div>
+
           <div class="segmented" role="radiogroup" aria-label="选择儿童年龄段">
             <button type="button" class="seg-btn" data-age="toddler" aria-pressed="false">2-4岁</button>
             <button type="button" class="seg-btn is-active" data-age="explorer" aria-pressed="true">5-7岁</button>
@@ -76,6 +87,15 @@
         <section class="stage-column" aria-label="3D 拟真交互舞台">
           <div class="stage-viewport">
             <div id="canvas-host" class="canvas-host"></div>
+
+            <!-- 庆祝彩带粒子层（游戏答对时绽放） -->
+            <div id="confetti-layer" class="confetti-layer" aria-hidden="true"></div>
+
+            <!-- 游戏模式极简舞台顶部胶囊（保持 3D 剪影/实物视野 100% 干净无剧透） -->
+            <div id="game-stage-hud" class="game-stage-hud" hidden>
+              <span id="game-stage-pill" class="game-stage-pill">🌑 3D 影子猜猜乐 · 360° 拖动观察</span>
+              <button type="button" id="btn-game-exit-stage" class="game-exit-pill">返回探索</button>
+            </div>
 
             <!-- 3D 实拍模型加载态轻提示 -->
             <div id="stage-loading" class="stage-loading" role="status" aria-live="polite" hidden>
@@ -161,104 +181,169 @@
           </div>
 
           <div class="info-scroll-body">
-            <!-- 4 大生活分类筛选 + 23 种高拟真日常实物快捷切换栏 -->
-            <div id="desktop-cat-tabs" class="cat-tabs" role="tablist" aria-label="物品分类"></div>
-            <div id="desktop-item-picks" class="item-picks item-picks-sidebar" aria-label="切换日常物品"></div>
+            <!-- 探索模式主面板 -->
+            <div id="explore-panel">
+              <!-- 7 大生活分类筛选 + 50 种高拟真日常实物快捷切换栏 -->
+              <div id="desktop-cat-tabs" class="cat-tabs" role="tablist" aria-label="物品分类"></div>
+              <div id="desktop-item-picks" class="item-picks item-picks-sidebar" aria-label="切换日常物品"></div>
 
-            <!-- 未知长尾词条时的 AI 管线预览横条 -->
-            <div id="catalog-banner" class="catalog-banner" hidden>
-              <div class="catalog-banner-head">
-                <h2 id="catalog-banner-title" class="panel-heading"></h2>
-                <button type="button" id="btn-back-current" class="text-action">关闭提示</button>
+              <!-- 未知长尾词条时的 AI 管线预览横条 -->
+              <div id="catalog-banner" class="catalog-banner" hidden>
+                <div class="catalog-banner-head">
+                  <h2 id="catalog-banner-title" class="panel-heading"></h2>
+                  <button type="button" id="btn-back-current" class="text-action">关闭提示</button>
+                </div>
+                <p id="catalog-banner-desc" class="body-copy"></p>
+                <div id="catalog-banner-layers" class="catalog-layers"></div>
               </div>
-              <p id="catalog-banner-desc" class="body-copy"></p>
-              <div id="catalog-banner-layers" class="catalog-layers"></div>
-            </div>
 
-            <!-- 多语言 / 方言教学切换条（普通话 / English / 粤语 / 潮汕话） -->
-            <div class="lang-bar">
-              <div class="segmented lang-segmented" role="radiogroup" aria-label="选择教学语言或方言">
-                <button type="button" class="seg-btn is-active" data-lang="zh" aria-pressed="true">普通话</button>
-                <button type="button" class="seg-btn" data-lang="en" aria-pressed="false">English</button>
-                <button type="button" class="seg-btn" data-lang="yue" aria-pressed="false">粤语</button>
-                <button type="button" class="seg-btn" data-lang="teochew" aria-pressed="false">潮汕话</button>
+              <!-- 多语言 / 方言教学切换条（普通话 / English / 粤语 / 潮汕话） -->
+              <div class="lang-bar">
+                <div class="segmented lang-segmented" role="radiogroup" aria-label="选择教学语言或方言">
+                  <button type="button" class="seg-btn is-active" data-lang="zh" aria-pressed="true">普通话</button>
+                  <button type="button" class="seg-btn" data-lang="en" aria-pressed="false">English</button>
+                  <button type="button" class="seg-btn" data-lang="yue" aria-pressed="false">粤语</button>
+                  <button type="button" class="seg-btn" data-lang="teochew" aria-pressed="false">潮汕话</button>
+                </div>
               </div>
-            </div>
 
-            <!-- 全四语词卡：将「单独读名称/单词」与「朗读完整介绍/例句」彻底分离，方便亲子单词教学 -->
-            <div id="lang-card" class="lang-card" hidden>
-              <div class="lang-card-top">
-                <button type="button" id="btn-lang-word-trigger" class="lang-word-trigger" title="点击只读名称/单词">
-                  <span class="lang-word-icon" aria-hidden="true">🔊</span>
-                  <strong id="lang-word" class="lang-word">Eggshell</strong>
-                  <span id="lang-phonetic" class="lang-phonetic">/ˈeɡ.ʃel/</span>
+              <!-- 全四语词卡：将「单独读名称/单词」与「朗读完整介绍/例句」彻底分离，方便亲子单词教学 -->
+              <div id="lang-card" class="lang-card" hidden>
+                <div class="lang-card-top">
+                  <button type="button" id="btn-lang-word-trigger" class="lang-word-trigger" title="点击只读名称/单词">
+                    <span class="lang-word-icon" aria-hidden="true">🔊</span>
+                    <strong id="lang-word" class="lang-word">Eggshell</strong>
+                    <span id="lang-phonetic" class="lang-phonetic">/ˈeɡ.ʃel/</span>
+                  </button>
+                  <div class="lang-actions">
+                    <button type="button" id="btn-lang-word" class="speak-btn speak-btn-word" title="只读当前名称/单词">读名称</button>
+                    <button type="button" id="btn-lang-speak" class="speak-btn" title="朗读完整介绍或例句">读介绍</button>
+                    <button type="button" id="btn-dialect-rec" class="speak-btn" hidden>录家人原声</button>
+                  </div>
+                </div>
+                <p id="lang-sentence" class="body-copy"></p>
+                <p id="lang-note" class="muted-copy lang-note" hidden></p>
+              </div>
+
+              <div class="panel-header">
+                <div>
+                  <h2 id="age-stage-heading" class="panel-heading">5-7 岁 · 好奇探索</h2>
+                  <p id="age-stage-subtitle" class="muted-copy"></p>
+                </div>
+                <button type="button" id="btn-speak" class="speak-btn" title="朗读当前完整讲解">读讲解</button>
+              </div>
+
+              <div class="panel-tabs" role="tablist" aria-label="知识板块切换">
+                <button type="button" id="tab-btn-structure" class="tab-btn is-active" data-tab="structure" role="tab" aria-selected="true">
+                  鸡蛋构成
                 </button>
-                <div class="lang-actions">
-                  <button type="button" id="btn-lang-word" class="speak-btn speak-btn-word" title="只读当前名称/单词">读名称</button>
-                  <button type="button" id="btn-lang-speak" class="speak-btn" title="朗读完整介绍或例句">读介绍</button>
-                  <button type="button" id="btn-dialect-rec" class="speak-btn" hidden>录家人原声</button>
+                <button type="button" id="tab-btn-nutrition" class="tab-btn" data-tab="nutrition" role="tab" aria-selected="false">
+                  食用价值
+                </button>
+                <button type="button" class="tab-btn" data-tab="quiz" role="tab" aria-selected="false">
+                  趣味问答
+                </button>
+              </div>
+
+              <!-- Tab 1: 解剖结构 -->
+              <div id="tab-structure" class="tab-panel" role="tabpanel">
+                <div class="parts-selector" id="parts-selector" role="listbox" aria-label="选择物体部位"></div>
+
+                <article class="detail-section">
+                  <h3 id="part-title" class="detail-title">蛋壳</h3>
+                  <p id="part-nickname" class="part-nickname"></p>
+
+                  <div class="detail-block">
+                    <h4 class="detail-label">结构特点</h4>
+                    <p id="part-structure" class="body-copy"></p>
+                  </div>
+
+                  <div class="detail-block">
+                    <h4 class="detail-label">生活与食用常识</h4>
+                    <p id="part-nutrition" class="body-copy"></p>
+                  </div>
+
+                  <div class="detail-block">
+                    <h4 class="detail-label">真实小发现</h4>
+                    <p id="part-funfact" class="body-copy"></p>
+                  </div>
+                </article>
+              </div>
+
+              <!-- Tab 2: 食用价值 / 护牙指南 -->
+              <div id="tab-nutrition" class="tab-panel" role="tabpanel" hidden>
+                <h3 id="nutrition-headline" class="detail-title"></h3>
+                <p id="nutrition-daily-tip" class="body-copy nutrition-tip"></p>
+                <div id="nutrition-list" class="nutrition-list"></div>
+              </div>
+
+              <!-- Tab 3: 分龄趣味问答 -->
+              <div id="tab-quiz" class="tab-panel" role="tabpanel" hidden>
+                <div id="quiz-container" class="quiz-container"></div>
+              </div>
+            </div>
+
+            <!-- 3D 互动学习游戏面板（复用同一套 3D 舞台与四语纯净单词语音） -->
+            <section id="game-panel" class="game-panel" aria-label="3D 互动学习游戏" hidden>
+              <div class="game-stats-strip">
+                <div class="game-stat-pill">
+                  <span aria-hidden="true">⭐</span>
+                  <span>星星</span>
+                  <strong id="game-stat-stars">0</strong>
+                </div>
+                <div class="game-stat-pill">
+                  <span aria-hidden="true">🔥</span>
+                  <span>连对</span>
+                  <strong id="game-stat-streak">0</strong>
+                </div>
+                <div class="game-stat-pill">
+                  <span aria-hidden="true">🌍</span>
+                  <span>已探索</span>
+                  <strong id="game-stat-explored">1/50</strong>
                 </div>
               </div>
-              <p id="lang-sentence" class="body-copy"></p>
-              <p id="lang-note" class="muted-copy lang-note" hidden></p>
-            </div>
 
-            <div class="panel-header">
-              <div>
-                <h2 id="age-stage-heading" class="panel-heading">5-7 岁 · 好奇探索</h2>
-                <p id="age-stage-subtitle" class="muted-copy"></p>
+              <div class="game-mode-tabs" role="tablist" aria-label="选择互动游戏模式">
+                <button type="button" class="game-mode-btn is-active" data-game-mode="silhouette" aria-pressed="true">
+                  🌑 影子猜猜
+                </button>
+                <button type="button" class="game-mode-btn" data-game-mode="listen" aria-pressed="false">
+                  🎧 听音认词
+                </button>
+                <button type="button" class="game-mode-btn" data-game-mode="sort" aria-pressed="false">
+                  🧺 生活分类
+                </button>
               </div>
-              <button type="button" id="btn-speak" class="speak-btn" title="朗读当前完整讲解">读讲解</button>
-            </div>
 
-            <div class="panel-tabs" role="tablist" aria-label="知识板块切换">
-              <button type="button" id="tab-btn-structure" class="tab-btn is-active" data-tab="structure" role="tab" aria-selected="true">
-                鸡蛋构成
-              </button>
-              <button type="button" id="tab-btn-nutrition" class="tab-btn" data-tab="nutrition" role="tab" aria-selected="false">
-                食用价值
-              </button>
-              <button type="button" class="tab-btn" data-tab="quiz" role="tab" aria-selected="false">
-                趣味问答
-              </button>
-            </div>
-
-            <!-- Tab 1: 解剖结构 -->
-            <div id="tab-structure" class="tab-panel" role="tabpanel">
-              <div class="parts-selector" id="parts-selector" role="listbox" aria-label="选择物体部位"></div>
-
-              <article class="detail-section">
-                <h3 id="part-title" class="detail-title">蛋壳</h3>
-                <p id="part-nickname" class="part-nickname"></p>
-
-                <div class="detail-block">
-                  <h4 class="detail-label">结构特点</h4>
-                  <p id="part-structure" class="body-copy"></p>
+              <div class="lang-bar game-lang-bar">
+                <div class="segmented lang-segmented" role="radiogroup" aria-label="游戏语音语言">
+                  <button type="button" class="seg-btn is-active" data-lang="zh" aria-pressed="true">普通话</button>
+                  <button type="button" class="seg-btn" data-lang="en" aria-pressed="false">English</button>
+                  <button type="button" class="seg-btn" data-lang="yue" aria-pressed="false">粤语</button>
+                  <button type="button" class="seg-btn" data-lang="teochew" aria-pressed="false">潮汕话</button>
                 </div>
+              </div>
 
-                <div class="detail-block">
-                  <h4 class="detail-label">生活与食用常识</h4>
-                  <p id="part-nutrition" class="body-copy"></p>
+              <div class="game-prompt-card">
+                <h2 id="game-prompt-title" class="game-prompt-title">转一转 3D 影子，猜猜它是谁？</h2>
+                <p id="game-prompt-sub" class="game-prompt-sub"></p>
+                <div class="game-helper-row">
+                  <button type="button" id="btn-game-replay" class="speak-btn speak-btn-word" hidden>🔊 再听一遍</button>
+                  <button type="button" id="btn-game-hint" class="speak-btn">💡 小提示</button>
                 </div>
+                <p id="game-hint-box" class="game-hint-box" hidden></p>
+              </div>
 
-                <div class="detail-block">
-                  <h4 class="detail-label">真实小发现</h4>
-                  <p id="part-funfact" class="body-copy"></p>
+              <div id="game-options" class="game-options" role="group" aria-label="游戏选项"></div>
+
+              <div id="game-feedback-card" class="game-feedback-card" hidden>
+                <p id="game-feedback-text" class="game-feedback-text"></p>
+                <div id="game-next-actions" class="game-next-actions" hidden>
+                  <button type="button" id="btn-game-next" class="primary-cta game-next-btn">下一题 →</button>
+                  <button type="button" id="btn-game-explore-item" class="secondary-action game-explore-btn">去探索这个物品</button>
                 </div>
-              </article>
-            </div>
-
-            <!-- Tab 2: 食用价值 / 护牙指南 -->
-            <div id="tab-nutrition" class="tab-panel" role="tabpanel" hidden>
-              <h3 id="nutrition-headline" class="detail-title"></h3>
-              <p id="nutrition-daily-tip" class="body-copy nutrition-tip"></p>
-              <div id="nutrition-list" class="nutrition-list"></div>
-            </div>
-
-            <!-- Tab 3: 分龄趣味问答 -->
-            <div id="tab-quiz" class="tab-panel" role="tabpanel" hidden>
-              <div id="quiz-container" class="quiz-container"></div>
-            </div>
+              </div>
+            </section>
           </div>
         </aside>
       </main>

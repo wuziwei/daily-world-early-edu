@@ -13,7 +13,8 @@ export type CutFaceKind =
   | 'onion'
   | 'sweet_potato'
   | 'ginger'
-  | 'croissant';
+  | 'croissant'
+  | 'burger_bun';
 
 export interface CutFacePBR {
   albedo: THREE.CanvasTexture;
@@ -423,6 +424,21 @@ export function getContourAwareCutFacePBR(
         roughness = 0.36;
         clearcoat = 0.45;
         normalStrength = 2.1;
+      } else if (kind === 'burger_bun') {
+        // 汉堡面包：沿真实圆顶轮廓的焦糖金黄薄烤皮 + 内部奶白温润发酵云朵面包心
+        if (dEdge < 9) {
+          rgb = lerpRGB([156, 88, 28], [218, 154, 72], dEdge / 9);
+        } else if (dEdge < 16) {
+          rgb = lerpRGB([224, 174, 102], [248, 236, 204], (dEdge - 9) / 7);
+        } else {
+          const crumb = fbm2(x, y, 16, 941);
+          const micro = smoothNoise(x, y, 5, 953);
+          rgb = lerpRGB([246, 233, 198], [254, 248, 228], crumb * 0.65 + micro * 0.35);
+          h = crumb * 0.6 + micro * 0.4;
+        }
+        roughness = 0.84;
+        clearcoat = 0.04;
+        normalStrength = 2.1;
       } else {
         // 牛角包：沿真实轮廓的金褐酥脆表皮 + 内部层叠奶油金黄面团与蜂窝气孔
         if (dEdge < 10) {
@@ -563,6 +579,43 @@ export function getContourAwareCutFacePBR(
           const d = Math.hypot(dx / rx, dy / ry);
           if (d < 1) {
             hBuf[ny * size + nx] -= (1 - d * d) * 2.1;
+          }
+        }
+      }
+    }
+  } else if (kind === 'burger_bun') {
+    // 汉堡面包细密松软发酵气孔（大量小而匀的云朵微孔 + 少量大气泡）
+    for (let k = 0; k < 240; k++) {
+      const a = k * 2.39996;
+      const r = 6 + Math.sqrt(k) * (maxD * 0.068);
+      const px = Math.round(corePx + Math.cos(a) * r);
+      const py = Math.round(corePy + Math.sin(a) * r);
+      if (px < 10 || px >= size - 10 || py < 10 || py >= size - 10) continue;
+      if (field && field.distToEdge[py * size + px] < 16) continue;
+
+      const rx = 2.2 + fastHash(k, 1, 967) * 5.8;
+      const ry = 2.0 + fastHash(k, 2, 967) * 4.8;
+      const rot = a + fastHash(k, 5, 967);
+
+      const cg = ctx.createRadialGradient(px, py, 0.5, px, py, Math.max(rx, ry));
+      cg.addColorStop(0, 'rgba(176, 138, 86, 0.58)');
+      cg.addColorStop(0.7, 'rgba(210, 178, 126, 0.28)');
+      cg.addColorStop(1, 'rgba(244, 228, 196, 0.0)');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx, ry, rot, 0, Math.PI * 2);
+      ctx.fill();
+
+      const rMax = Math.ceil(Math.max(rx, ry));
+      for (let dy = -rMax; dy <= rMax; dy++) {
+        const ny = py + dy;
+        if (ny < 0 || ny >= size) continue;
+        for (let dx = -rMax; dx <= rMax; dx++) {
+          const nx = px + dx;
+          if (nx < 0 || nx >= size) continue;
+          const d = Math.hypot(dx / rx, dy / ry);
+          if (d < 1) {
+            hBuf[ny * size + nx] -= (1 - d * d) * 1.4;
           }
         }
       }

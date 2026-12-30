@@ -1,7 +1,7 @@
 import type { AgeGroup, NutritionHighlight, PartContent, QuizItem, StageInstruction } from './eggKnowledge.ts';
 import type { CutFaceKind } from '../scene/cutFaceTextures.ts';
 
-export type ItemCategoryId = 'all' | 'fruit' | 'ingredient' | 'bakery' | 'science' | 'nature' | 'life';
+export type ItemCategoryId = 'all' | 'fruit' | 'ingredient' | 'bakery' | 'science' | 'nature' | 'art' | 'life';
 
 export const ITEM_CATEGORIES: Array<{ id: ItemCategoryId; label: string }> = [
   { id: 'all', label: '全部' },
@@ -10,6 +10,7 @@ export const ITEM_CATEGORIES: Array<{ id: ItemCategoryId; label: string }> = [
   { id: 'bakery', label: '烘焙美食' },
   { id: 'science', label: '科学探索' },
   { id: 'nature', label: '自然玩趣' },
+  { id: 'art', label: '音乐与益智' },
   { id: 'life', label: '生活与身体' },
 ];
 

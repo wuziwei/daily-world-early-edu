@@ -12,6 +12,13 @@ import {
 } from './data/itemsCatalog';
 import { LanguageId, MULTILINGUAL_LEXICON, ZH_ITEM_INTROS } from './data/languages';
 import { getRealScanModelConfig, isRealScanItem } from './data/realScanItems';
+import {
+  createGameRound,
+  GAME_MODES,
+  GameModeId,
+  GameRound,
+  ProgressStore,
+} from './game/gameEngine';
 import { DailyItemScene, GenericHotspot, GenericSceneState, ProceduralItemId } from './scene/DailyItemScene';
 import { EggScene, EggSceneState, ProjectedHotspot } from './scene/EggScene';
 import { RealScanScene } from './scene/RealScanScene';
@@ -70,6 +77,14 @@ class EarlyEduApp {
   private stopDialectRecFn: (() => Promise<boolean>) | null = null;
   private quizAnswers = new Map<string, number>();
 
+  private progressStore = new ProgressStore();
+  private gameActive = false;
+  private gameMode: GameModeId = 'silhouette';
+  private currentRound: GameRound | null = null;
+  private gameStreak = 0;
+  private recentGameItems: string[] = [];
+  private itemBeforeGame: ItemId = 'egg';
+
   private viewState: UnifiedViewState = {
     stageIndex: 0,
     selectedPart: ITEM_OVERVIEW_ID,
@@ -92,6 +107,9 @@ class EarlyEduApp {
   private realScanScene: RealScanScene | null = null;
 
   private canvasHost = byId<HTMLDivElement>('canvas-host');
+  private confettiLayerEl = byId<HTMLDivElement>('confetti-layer');
+  private gameStageHudEl = byId<HTMLDivElement>('game-stage-hud');
+  private gameStagePillEl = byId<HTMLSpanElement>('game-stage-pill');
   private stageLoadingEl = byId<HTMLDivElement>('stage-loading');
   private stageLoadingTextEl = byId<HTMLSpanElement>('stage-loading-text');
   private hotspotsLayer = byId<HTMLDivElement>('hotspots-layer');
@@ -109,6 +127,24 @@ class EarlyEduApp {
 
   private tvDockEl = byId<HTMLDivElement>('tv-dock');
   private tvHintEl = byId<HTMLSpanElement>('tv-hint-text');
+
+  private gameToggleBtnEl = byId<HTMLButtonElement>('btn-game-mode');
+  private badgeStarsEl = byId<HTMLElement>('badge-stars');
+  private badgeExploredEl = byId<HTMLSpanElement>('badge-explored');
+  private explorePanelEl = byId<HTMLDivElement>('explore-panel');
+  private gamePanelEl = byId<HTMLElement>('game-panel');
+  private gameStatStarsEl = byId<HTMLElement>('game-stat-stars');
+  private gameStatStreakEl = byId<HTMLElement>('game-stat-streak');
+  private gameStatExploredEl = byId<HTMLElement>('game-stat-explored');
+  private gamePromptTitleEl = byId<HTMLHeadingElement>('game-prompt-title');
+  private gamePromptSubEl = byId<HTMLParagraphElement>('game-prompt-sub');
+  private gameReplayBtnEl = byId<HTMLButtonElement>('btn-game-replay');
+  private gameHintBtnEl = byId<HTMLButtonElement>('btn-game-hint');
+  private gameHintBoxEl = byId<HTMLParagraphElement>('game-hint-box');
+  private gameOptionsEl = byId<HTMLDivElement>('game-options');
+  private gameFeedbackCardEl = byId<HTMLDivElement>('game-feedback-card');
+  private gameFeedbackTextEl = byId<HTMLParagraphElement>('game-feedback-text');
+  private gameNextActionsEl = byId<HTMLDivElement>('game-next-actions');
 
   private ageHeadingEl = byId<HTMLHeadingElement>('age-stage-heading');
   private ageSubtitleEl = byId<HTMLParagraphElement>('age-stage-subtitle');
@@ -151,8 +187,10 @@ class EarlyEduApp {
   private exitFullscreenBtnEl = byId<HTMLButtonElement>('btn-exit-fullscreen');
 
   constructor() {
+    this.progressStore.markExplored(this.currentItemId);
     this.renderItemPickers();
     this.bindUIEvents();
+    this.bindGameEvents();
     this.bindSheetAndFullscreen();
     this.bindKeyboardAndTVControls();
 
@@ -160,11 +198,12 @@ class EarlyEduApp {
     this.rebuildItemChrome(this.getItem());
     this.renderAgeContent();
     this.renderState();
+    this.renderProgressBadges();
 
     requestAnimationFrame(() => {
       this.initSharedRuntime();
       this.activateSceneForItem(this.currentItemId);
-      // 错峰在后台静默预热其余 4 个高拟真 3D 实物，确保首次点击切换也是 0ms 瞬开
+      // 错峰在后台静默预热其余 3 个高拟真程序化 3D 实物，确保首次点击切换也是 0ms 瞬开
       const preloadOrder: ProceduralItemId[] = ['orange', 'walnut', 'tooth'];
       preloadOrder.forEach((id, idx) => {
         window.setTimeout(() => {
@@ -255,13 +294,17 @@ class EarlyEduApp {
     });
     const name = this.getItem().name;
     this.mobileSearchBtnEl.textContent = `${name} ▾`;
-    byId<HTMLInputElement>('term-input').value = name;
+    byId<HTMLInputElement>('term-input').value = this.gameActive ? '' : name;
   }
 
   /** 0ms 瞬切当前 3D 实物模型（共享单 WebGL 上下文 + 场景缓存复用） */
   private selectItem(itemId: ItemId, speakWord = false): void {
     if (this.currentItemId === itemId && this.runtime) {
       this.resetActiveScene();
+      if (!this.gameActive) {
+        this.progressStore.markExplored(itemId);
+        this.renderProgressBadges();
+      }
       if (speakWord) this.speakItemWord();
       return;
     }
@@ -284,6 +327,11 @@ class EarlyEduApp {
       crackLeft: AGE_PROFILES[this.ageGroup].tapsToCrack,
       isSplitOpen: false,
     };
+
+    if (!this.gameActive) {
+      this.progressStore.markExplored(itemId);
+      this.renderProgressBadges();
+    }
 
     this.syncItemPickerActive();
     this.rebuildItemChrome(item);
@@ -479,7 +527,9 @@ class EarlyEduApp {
     this.stageLoadingEl.classList.remove('is-error');
     this.stageLoadingEl.hidden = !loading;
     if (loading) {
-      this.stageLoadingTextEl.textContent = `正在加载 ${this.getItem().name} 实拍 3D 模型…`;
+      this.stageLoadingTextEl.textContent = this.gameActive
+        ? '正在准备 3D 神秘物品…'
+        : `正在加载 ${this.getItem().name} 实拍 3D 模型…`;
     }
   }
 
@@ -573,6 +623,18 @@ class EarlyEduApp {
     if (this.currentItemId === 'egg') this.eggScene?.setXrayMode(enabled);
     else if (this.realScanScene) this.realScanScene.setXrayMode(enabled);
     else this.dailyScene?.setXrayMode(enabled);
+  }
+
+  private setActiveSilhouette(enabled: boolean): void {
+    if (this.currentItemId === 'egg') this.eggScene?.setSilhouetteMode(enabled);
+    else if (this.realScanScene) this.realScanScene.setSilhouetteMode(enabled);
+    else this.dailyScene?.setSilhouetteMode(enabled);
+  }
+
+  private clearAllSilhouettes(): void {
+    this.eggScene?.setSilhouetteMode(false);
+    this.dailySceneCache.forEach((sc) => sc.setSilhouetteMode(false));
+    this.realScanCache.forEach((sc) => sc.setSilhouetteMode(false));
   }
 
   private jumpActiveStage(idx: number): void {
@@ -1106,18 +1168,32 @@ class EarlyEduApp {
         case 'Enter':
           if (tag !== 'BUTTON') {
             e.preventDefault();
-            this.performActivePrimaryAction();
+            if (this.gameActive) {
+              if (this.currentRound?.solved) this.startNextGameRound();
+            } else {
+              this.performActivePrimaryAction();
+            }
+          }
+          break;
+        case 'Escape':
+          if (this.gameActive) {
+            e.preventDefault();
+            this.exitGameMode();
           }
           break;
         case 'x':
         case 'X':
-          this.setActiveXray(!this.viewState.xrayMode);
-          this.audio.playSelect();
+          if (!this.gameActive) {
+            this.setActiveXray(!this.viewState.xrayMode);
+            this.audio.playSelect();
+          }
           break;
         case 'r':
         case 'R':
-          this.resetActiveScene();
-          this.audio.playSelect();
+          if (!this.gameActive) {
+            this.resetActiveScene();
+            this.audio.playSelect();
+          }
           break;
         case '1':
           this.setAgeGroup('toddler');
@@ -1130,6 +1206,7 @@ class EarlyEduApp {
           break;
         case '[':
         case ']': {
+          if (this.gameActive) break;
           const parts = this.getItem().parts;
           const idx = parts.findIndex((p) => p.id === this.viewState.selectedPart);
           const dir = e.key === ']' ? 1 : -1;
@@ -1174,6 +1251,9 @@ class EarlyEduApp {
     this.audio.playSelect();
     this.renderAgeContent();
     this.renderState();
+    if (this.gameActive) {
+      this.startNextGameRound();
+    }
   }
 
   private setLanguage(lang: LanguageId): void {
@@ -1186,7 +1266,19 @@ class EarlyEduApp {
     });
     this.audio.playSelect();
     this.renderState();
-    // 切换语言时仅播报该语言下的纯净物品名/部位单词，便于四语单词对比跟读教学
+
+    if (this.gameActive) {
+      if (this.currentRound?.solved) {
+        // 已答对揭晓后切换语言：直接朗读新语言的纯单词，方便亲子四语对比
+        this.speakItemWord();
+      } else {
+        // 未答对前切换语言：立即刷新本轮语言题目（防止剪影模式提前播报答案剧透）
+        this.startNextGameRound();
+      }
+      return;
+    }
+
+    // 探索模式切换语言：仅播报该语言下的纯净物品名/部位单词，便于四语单词对比跟读教学
     this.speakCurrentWord();
   }
 
@@ -1271,8 +1363,16 @@ class EarlyEduApp {
     this.audio.playSelect();
 
     if (item) {
-      this.selectItem(item.id, true);
+      if (this.gameActive) {
+        this.exitGameMode(item.id);
+      } else {
+        this.selectItem(item.id, true);
+      }
       return;
+    }
+
+    if (this.gameActive) {
+      this.exitGameMode();
     }
 
     // 词库外长尾词条：展示混合 AI 实时 3D 生成管线预览
@@ -1370,6 +1470,8 @@ class EarlyEduApp {
         btn.addEventListener('click', () => {
           this.quizAnswers.set(key, origIdx);
           if (origIdx === quiz.correctIndex) {
+            this.progressStore.recordQuizStar(key);
+            this.renderProgressBadges();
             this.audio.playCelebrate();
             this.audio.speak(quiz.explanation, this.ageGroup, this.getQuizClipKey(qIdx), 'zh-CN');
           } else {
@@ -1474,7 +1576,7 @@ class EarlyEduApp {
   }
 
   private updateHotspotsDOM(hotspots: Array<{ id: string; x: number; y: number; visible: boolean }>): void {
-    if (!this.showLabels) return;
+    if (!this.showLabels || this.gameActive) return;
     const selected = this.viewState.selectedPart;
     for (const h of hotspots) {
       const node = this.hotspotNodes.get(h.id);
@@ -1486,6 +1588,290 @@ class EarlyEduApp {
         node.classList.toggle('is-selected', h.id === selected);
       }
     }
+  }
+
+  // =========================================================================
+  // 3D 互动学习游戏引擎（影子猜猜乐 / 四语听音认词 / 生活分类小管家）与成长进度
+  // =========================================================================
+  private bindGameEvents(): void {
+    this.gameToggleBtnEl.addEventListener('click', () => {
+      this.audio.playSelect();
+      if (this.gameActive) {
+        this.exitGameMode();
+      } else {
+        this.enterGameMode(this.gameMode);
+      }
+    });
+
+    byId<HTMLButtonElement>('btn-game-exit-stage').addEventListener('click', () => {
+      this.audio.playSelect();
+      this.exitGameMode();
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-game-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextMode = btn.dataset.gameMode as GameModeId;
+        this.audio.playSelect();
+        this.gameMode = nextMode;
+        this.syncGameModeTabs();
+        this.startNextGameRound();
+      });
+    });
+
+    this.gameReplayBtnEl.addEventListener('click', () => {
+      if (!this.currentRound) return;
+      this.speakItemWord();
+    });
+
+    this.gameHintBtnEl.addEventListener('click', () => {
+      if (!this.currentRound) return;
+      this.currentRound.hintUsed = true;
+      this.gameHintBoxEl.hidden = false;
+      this.gameHintBoxEl.textContent = this.currentRound.hintText;
+      this.audio.playSelect();
+    });
+
+    byId<HTMLButtonElement>('btn-game-next').addEventListener('click', () => {
+      this.audio.playSelect();
+      this.startNextGameRound();
+    });
+
+    byId<HTMLButtonElement>('btn-game-explore-item').addEventListener('click', () => {
+      const targetId = this.currentRound?.targetItem.id ?? this.currentItemId;
+      this.audio.playSelect();
+      this.exitGameMode(targetId);
+    });
+  }
+
+  private renderProgressBadges(): void {
+    const snap = this.progressStore.getSnapshot();
+    const exploredText = `${snap.exploredCount}/${snap.totalCount}`;
+    this.badgeStarsEl.textContent = String(snap.stars);
+    this.badgeExploredEl.textContent = exploredText;
+    this.gameStatStarsEl.textContent = String(snap.stars);
+    this.gameStatStreakEl.textContent = String(this.gameStreak);
+    this.gameStatExploredEl.textContent = exploredText;
+  }
+
+  private syncGameModeTabs(): void {
+    document.querySelectorAll<HTMLButtonElement>('[data-game-mode]').forEach((btn) => {
+      const active = btn.dataset.gameMode === this.gameMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
+
+  private enterGameMode(mode?: GameModeId): void {
+    if (!this.gameActive) {
+      this.itemBeforeGame = this.currentItemId;
+    }
+    if (mode) this.gameMode = mode;
+
+    // 退出全屏沉浸/移动端搜索弹层/抽屉遮罩，确保 3D 游戏舞台干净
+    if (this.immersiveMode) {
+      this.immersiveMode = false;
+      document.body.classList.remove('is-immersive');
+      this.fullscreenBtnEl.classList.remove('is-active');
+      this.fullscreenBtnEl.setAttribute('aria-pressed', 'false');
+      this.exitFullscreenBtnEl.hidden = true;
+    }
+    this.sheetOpen = false;
+    document.body.classList.remove('is-sheet-open', 'is-mobile-search-open');
+    this.sheetBackdropEl.hidden = true;
+    this.mobileSearchBtnEl.setAttribute('aria-expanded', 'false');
+
+    this.gameActive = true;
+    document.body.classList.add('is-game-mode');
+    this.explorePanelEl.hidden = true;
+    this.gamePanelEl.hidden = false;
+    this.gameStageHudEl.hidden = false;
+    this.gameToggleBtnEl.classList.add('is-active');
+    this.gameToggleBtnEl.setAttribute('aria-pressed', 'true');
+    this.gameToggleBtnEl.textContent = '退出游戏';
+
+    this.syncGameModeTabs();
+    this.renderProgressBadges();
+    this.startNextGameRound();
+  }
+
+  private exitGameMode(targetItemId?: ItemId): void {
+    this.audio.stopSpeech();
+    this.gameActive = false;
+    this.currentRound = null;
+    this.clearAllSilhouettes();
+    if (this.runtime) {
+      this.runtime.interactionLocked = false;
+      this.runtime.setAutoSpin(false);
+    }
+
+    document.body.classList.remove('is-game-mode');
+    this.explorePanelEl.hidden = false;
+    this.gamePanelEl.hidden = true;
+    this.gameStageHudEl.hidden = true;
+    this.gameToggleBtnEl.classList.remove('is-active');
+    this.gameToggleBtnEl.setAttribute('aria-pressed', 'false');
+    this.gameToggleBtnEl.textContent = '🎮 互动游戏';
+
+    const dest = targetItemId ?? this.itemBeforeGame;
+    this.selectItem(dest, Boolean(targetItemId));
+  }
+
+  private startNextGameRound(): void {
+    this.audio.stopSpeech();
+    this.clearAllSilhouettes();
+
+    const round = createGameRound(this.gameMode, this.ageGroup, this.language, this.recentGameItems);
+    this.currentRound = round;
+    this.recentGameItems.push(round.targetItem.id);
+    if (this.recentGameItems.length > 20) {
+      this.recentGameItems.shift();
+    }
+
+    // 复用全球唯一共享 WebGL 上下文，静默加载目标 3D 实物并立即应用剪影与自动旋转
+    this.selectItem(round.targetItem.id, false);
+    this.setActiveSilhouette(round.useSilhouette);
+    if (this.runtime) {
+      this.runtime.interactionLocked = true;
+      this.runtime.setAutoSpin(true, 1.9);
+    }
+
+    this.renderGameRound();
+    this.renderProgressBadges();
+
+    if (round.autoSpeakWord) {
+      const roundId = round.roundId;
+      window.setTimeout(() => {
+        if (this.gameActive && this.currentRound?.roundId === roundId) {
+          this.speakItemWord();
+        }
+      }, 200);
+    }
+  }
+
+  private handleGameAnswer(optionId: string): void {
+    const round = this.currentRound;
+    if (!round || round.solved) return;
+    const opt = round.options.find((o) => o.id === optionId);
+    if (!opt) return;
+
+    if (opt.isCorrect) {
+      round.solved = true;
+      this.gameStreak += 1;
+      this.progressStore.markExplored(round.targetItem.id);
+      this.progressStore.recordGameWin(this.gameStreak);
+      this.renderProgressBadges();
+
+      // 揭晓 3D 实物原色 + 彩带庆祝 + 播报纯净单词强化记忆
+      this.setActiveSilhouette(false);
+      this.runtime?.setAutoSpin(true, 1.25);
+      this.burstConfetti();
+      this.audio.playCelebrate();
+      const roundId = round.roundId;
+      window.setTimeout(() => {
+        if (this.gameActive && this.currentRound?.roundId === roundId) {
+          this.speakItemWord();
+        }
+      }, 260);
+    } else {
+      round.wrongOptionIds.add(optionId);
+      this.gameStreak = 0;
+      this.renderProgressBadges();
+      this.audio.playTap(0.72);
+    }
+
+    this.renderGameRound();
+  }
+
+  private renderGameRound(): void {
+    const round = this.currentRound;
+    if (!round) return;
+
+    const meta = GAME_MODES.find((m) => m.id === round.mode) ?? GAME_MODES[0];
+    this.gameStagePillEl.textContent = round.solved
+      ? `🎉 揭晓谜底：${round.targetItem.name}`
+      : round.useSilhouette
+        ? `${meta.icon} ${meta.label} · 360° 拖动观察轮廓`
+        : `${meta.icon} ${meta.label} · 拖动旋转看清楚`;
+
+    this.gamePromptTitleEl.textContent = round.promptTitle;
+    this.gamePromptSubEl.textContent = round.promptSubtitle;
+
+    // 听音认词 / 生活分类随时可重听读音；影子猜猜乐仅在答对揭晓后开放重听，绝不剧透
+    this.gameReplayBtnEl.hidden = !round.autoSpeakWord && !round.solved;
+    this.gameHintBtnEl.hidden = round.solved;
+    this.gameHintBoxEl.hidden = !round.hintUsed || round.solved;
+    if (round.hintUsed) {
+      this.gameHintBoxEl.textContent = round.hintText;
+    }
+
+    this.gameOptionsEl.innerHTML = '';
+    for (const opt of round.options) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'game-opt-card';
+      btn.dataset.optId = opt.id;
+      btn.dataset.correct = String(opt.isCorrect);
+
+      const primary = document.createElement('span');
+      primary.className = 'game-opt-primary';
+      primary.textContent = opt.primaryLabel;
+
+      const secondary = document.createElement('span');
+      secondary.className = 'game-opt-secondary';
+      secondary.textContent =
+        round.solved && opt.isCorrect && opt.revealLabel ? opt.revealLabel : opt.secondaryLabel;
+
+      btn.append(primary, secondary);
+
+      if (round.solved) {
+        btn.disabled = true;
+        if (opt.isCorrect) btn.classList.add('is-correct');
+        else if (round.wrongOptionIds.has(opt.id)) btn.classList.add('is-wrong');
+        else btn.classList.add('is-dimmed');
+      } else if (round.wrongOptionIds.has(opt.id)) {
+        btn.classList.add('is-wrong');
+      }
+
+      btn.addEventListener('click', () => this.handleGameAnswer(opt.id));
+      this.gameOptionsEl.appendChild(btn);
+    }
+
+    if (round.solved) {
+      this.gameFeedbackCardEl.hidden = false;
+      this.gameFeedbackCardEl.className = 'game-feedback-card is-success';
+      this.gameFeedbackTextEl.textContent = `⭐ +1 星星！${round.successNote}`;
+      this.gameNextActionsEl.hidden = false;
+    } else if (round.wrongOptionIds.size > 0) {
+      this.gameFeedbackCardEl.hidden = false;
+      this.gameFeedbackCardEl.className = 'game-feedback-card is-retry';
+      this.gameFeedbackTextEl.textContent = round.useSilhouette
+        ? '差一点点哦！拖动旋转 3D 影子仔细看看，或点「💡 小提示」再试一次！'
+        : '差一点点哦！再听一遍读音、看看 3D 实物特点再试一次吧！';
+      this.gameNextActionsEl.hidden = true;
+    } else {
+      this.gameFeedbackCardEl.hidden = true;
+      this.gameNextActionsEl.hidden = true;
+    }
+  }
+
+  private burstConfetti(): void {
+    const colors = ['#f59e0b', '#10b981', '#3b82f6', '#ec4899', '#8b5cf6', '#f97316'];
+    this.confettiLayerEl.innerHTML = '';
+    for (let i = 0; i < 28; i++) {
+      const piece = document.createElement('span');
+      piece.className = 'confetti-piece';
+      const angle = (Math.PI * 2 * i) / 28 + (Math.random() - 0.5) * 0.25;
+      const dist = 90 + Math.random() * 190;
+      piece.style.backgroundColor = colors[i % colors.length];
+      piece.style.setProperty('--tx', `${Math.round(Math.cos(angle) * dist)}px`);
+      piece.style.setProperty('--ty', `${Math.round(Math.sin(angle) * dist - 35)}px`);
+      piece.style.setProperty('--rot', `${Math.round((Math.random() - 0.5) * 540)}deg`);
+      piece.style.animationDelay = `${Math.round(Math.random() * 120)}ms`;
+      this.confettiLayerEl.appendChild(piece);
+    }
+    window.setTimeout(() => {
+      this.confettiLayerEl.innerHTML = '';
+    }, 1550);
   }
 }
 

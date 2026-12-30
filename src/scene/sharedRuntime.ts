@@ -5,6 +5,50 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 export type FrameTickCallback = (dt: number) => void;
 
 /**
+ * 3D 影子猜猜乐专用深靛蓝哑光雕塑剪影材质（保留柔和棚拍轮廓光立体感，彻底隐去原色与贴图）
+ */
+const SILHOUETTE_MATERIAL = new THREE.MeshStandardMaterial({
+  name: '__silhouette_mystery__',
+  color: new THREE.Color(0x1b2b46),
+  roughness: 0.56,
+  metalness: 0.08,
+  envMapIntensity: 0.55,
+  side: THREE.DoubleSide,
+});
+
+/**
+ * 在不破坏原始材质引用的前提下，安全切换任意 3D 节点树的剪影模式
+ * - 自动跳过 WebGL Stencil 辅助写入网格（colorWrite === false）
+ * - 关闭剪影时 100% 还原原始 PBR / 光学玻璃 / 多材质数组
+ */
+export function applySilhouetteToGroup(
+  root: THREE.Object3D,
+  enabled: boolean,
+  savedMaterials: WeakMap<THREE.Mesh, THREE.Material | THREE.Material[]>
+): void {
+  root.traverse((obj) => {
+    if (!(obj as THREE.Mesh).isMesh) return;
+    const mesh = obj as THREE.Mesh;
+
+    if (enabled) {
+      if (savedMaterials.has(mesh)) return;
+      const cur = mesh.material;
+      const mats = Array.isArray(cur) ? cur : [cur];
+      // 跳过 Stencil 隐形通道网格
+      if (mats.every((m) => m && m.colorWrite === false)) return;
+      savedMaterials.set(mesh, cur);
+      mesh.material = Array.isArray(cur) ? mats.map(() => SILHOUETTE_MATERIAL) : SILHOUETTE_MATERIAL;
+    } else {
+      const orig = savedMaterials.get(mesh);
+      if (orig !== undefined) {
+        mesh.material = orig;
+        savedMaterials.delete(mesh);
+      }
+    }
+  });
+}
+
+/**
  * 全局常驻单 WebGL 渲染引擎（全生命周期只创建 1 次上下文、1 次 PMREM 环境与 1 次无界棚拍接影地面）
  * - 开启 stencil: true 支持硬件模板缓冲像素级精准剖切封口
  * - 去除多余木托盘干扰，采用影棚级三点柔光 + 柔和落地投影，100% 聚焦真实 3D 实物本体
@@ -16,6 +60,8 @@ export class SharedStageRuntime {
   public readonly camera: THREE.PerspectiveCamera;
   public readonly controls: OrbitControls;
   public readonly standGroup: THREE.Group;
+  /** 游戏互动期间锁定点击剖切/敲蛋操作，但保留 360° 自由拖拽旋转观察 */
+  public interactionLocked = false;
 
   private pmrem: THREE.PMREMGenerator;
   private envRT: THREE.WebGLRenderTarget;
@@ -107,6 +153,12 @@ export class SharedStageRuntime {
 
   public setActiveTick(cb: FrameTickCallback | null): void {
     this.activeTick = cb;
+  }
+
+  /** 开启/关闭 360° 轻柔自动旋转（供 3D 影子猜猜乐与分类互动展示，用户手指拖动时可自然接管） */
+  public setAutoSpin(enabled: boolean, speed = 2.0): void {
+    this.controls.autoRotate = enabled;
+    this.controls.autoRotateSpeed = speed;
   }
 
   public animateCameraTo(endPos: THREE.Vector3, endTarget: THREE.Vector3): void {

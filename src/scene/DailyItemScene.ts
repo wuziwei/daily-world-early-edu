@@ -5,7 +5,7 @@ import {
   createToothTextures,
   createWalnutTextures,
 } from './extraTextures';
-import { SharedStageRuntime } from './sharedRuntime';
+import { applySilhouetteToGroup, SharedStageRuntime } from './sharedRuntime';
 
 export interface GenericHotspot {
   id: string;
@@ -297,6 +297,7 @@ export class DailyItemScene {
   private animStage2 = 0;
   private animStage3 = 0;
   private animStage4 = 0;
+  private savedSilhouetteMats = new WeakMap<THREE.Mesh, THREE.Material | THREE.Material[]>();
   private disposed = false;
 
   constructor(runtime: SharedStageRuntime, itemId: ProceduralItemId, callbacks: GenericSceneCallbacks) {
@@ -1438,6 +1439,19 @@ export class DailyItemScene {
     this.emitState();
   }
 
+  /** 切换 3D 剪影模式（自动复原至初始未剥皮/未剖开状态，保证剪影轮廓精准无剧透） */
+  public setSilhouetteMode(enabled: boolean): void {
+    if (enabled) {
+      if (this.state.xrayMode) this.setXrayMode(false);
+      this.jumpToStage(0, false);
+      this.animStage1 = 0;
+      this.animStage2 = 0;
+      this.animStage3 = 0;
+      this.animStage4 = 0;
+    }
+    applySilhouetteToGroup(this.root, enabled, this.savedSilhouetteMats);
+  }
+
   public focusPart(partId: string, emitSelectCallback = true): void {
     this.state.selectedPart = partId;
     const preset = ITEM_PART_CAMERAS[this.itemId]?.[partId];
@@ -1474,7 +1488,7 @@ export class DailyItemScene {
     });
 
     dom.addEventListener('pointermove', (e) => {
-      if (!this.active) return;
+      if (!this.active || this.runtime.interactionLocked) return;
       setPtr(e);
       if (this.itemId === 'orange' && (this.state.stageIndex === 1 || this.state.stageIndex === 2)) {
         this.raycaster.setFromCamera(this.pointer, this.runtime.camera);
@@ -1492,7 +1506,7 @@ export class DailyItemScene {
     });
 
     dom.addEventListener('pointerup', (e) => {
-      if (!this.active) return;
+      if (!this.active || this.runtime.interactionLocked) return;
       const threshold = e.pointerType === 'touch' ? 18 : 7;
       if (Math.hypot(e.clientX - this.pointerDown.x, e.clientY - this.pointerDown.y) > threshold) return;
 

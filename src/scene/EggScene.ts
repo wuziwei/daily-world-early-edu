@@ -8,7 +8,7 @@ import {
   EGG_HALF_HEIGHT,
   ShellShardData,
 } from './eggGeometry';
-import { SharedStageRuntime } from './sharedRuntime';
+import { applySilhouetteToGroup, SharedStageRuntime } from './sharedRuntime';
 import { createEggPBRBundle, createShellPBRTextures, EggPBRBundle, ShellVariety } from './textures';
 
 export interface ProjectedHotspot {
@@ -141,6 +141,7 @@ export class EggScene {
   private wobbleAmp = 0;
   private membranePeelAnim = 0; // 0: 完整包裹, 1: 已完全揭开
   private splitAnim = 0; // 0: 闭合, 1: 优雅掰开
+  private savedSilhouetteMats = new WeakMap<THREE.Mesh, THREE.Material | THREE.Material[]>();
   private disposed = false;
 
   constructor(runtime: SharedStageRuntime, callbacks: EggSceneCallbacks, initialTapsToCrack = 3) {
@@ -749,6 +750,15 @@ export class EggScene {
     this.runtime.zoomBy(factor);
   }
 
+  /** 切换 3D 剪影模式（自动复原为完整未敲鸡蛋，确保轮廓清晰无剧透） */
+  public setSilhouetteMode(enabled: boolean): void {
+    if (enabled) {
+      this.state.xrayMode = false;
+      this.reset(false);
+    }
+    applySilhouetteToGroup(this.eggRoot, enabled, this.savedSilhouetteMats);
+  }
+
   /** 敲蛋或剥壳时的微小碳酸钙碎屑粒子飞溅 */
   private spawnCrumbs(origin: THREE.Vector3, count: number): void {
     for (let i = 0; i < count; i++) {
@@ -789,7 +799,7 @@ export class EggScene {
     });
 
     dom.addEventListener('pointermove', (e) => {
-      if (!this.active) return;
+      if (!this.active || this.runtime.interactionLocked) return;
       updatePointer(e);
       if (this.state.stage === 'peeling') {
         this.raycaster.setFromCamera(this.pointer, this.runtime.camera);
@@ -813,7 +823,7 @@ export class EggScene {
     });
 
     dom.addEventListener('pointerup', (e) => {
-      if (!this.active) return;
+      if (!this.active || this.runtime.interactionLocked) return;
       // 区分拖拽旋转与点击交互：针对 iPad / iPhone 触摸屏（尤其儿童手指）放宽轻触容差至 18px
       const tapThreshold = e.pointerType === 'touch' ? 18 : 7;
       const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);

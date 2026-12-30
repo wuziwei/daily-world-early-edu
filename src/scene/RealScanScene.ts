@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ScanModelConfig } from '../data/types';
 import { createOrganicPitPBR, getContourAwareCutFacePBR } from './cutFaceTextures';
 import { GenericHotspot, GenericSceneCallbacks, GenericSceneState } from './DailyItemScene';
-import { SharedStageRuntime } from './sharedRuntime';
+import { applySilhouetteToGroup, SharedStageRuntime } from './sharedRuntime';
 import { ExactSliceData, extractExactSliceData } from './sliceContour';
 import { resolveAssetUrl } from '../utils/assetUrl';
 
@@ -70,6 +70,8 @@ export class RealScanScene {
   private nudgeTime = 0;
   private nudgeAmp = 0;
   private pointerDown = new THREE.Vector2();
+  private silhouetteMode = false;
+  private savedSilhouetteMats = new WeakMap<THREE.Mesh, THREE.Material | THREE.Material[]>();
   private disposed = false;
 
   private onPointerDownBound: (e: PointerEvent) => void;
@@ -120,7 +122,7 @@ export class RealScanScene {
       this.pointerDown.set(e.clientX, e.clientY);
     };
     this.onPointerUpBound = (e: PointerEvent) => {
-      if (!this.active || !this.loaded) return;
+      if (!this.active || !this.loaded || this.runtime.interactionLocked) return;
       const threshold = e.pointerType === 'touch' ? 18 : 7;
       if (Math.hypot(e.clientX - this.pointerDown.x, e.clientY - this.pointerDown.y) > threshold) return;
       this.performPrimaryAction();
@@ -520,6 +522,9 @@ export class RealScanScene {
         if (this.state.xrayMode) {
           this.applyXrayToMaterials(true);
         }
+        if (this.silhouetteMode) {
+          applySilhouetteToGroup(this.wholeGroup, true, this.savedSilhouetteMats);
+        }
 
         this.loaded = true;
         this.loading = false;
@@ -631,6 +636,25 @@ export class RealScanScene {
     this.state.xrayMode = enabled;
     this.applyXrayToMaterials(enabled);
     this.emitState();
+  }
+
+  /** 切换 3D 影子猜猜乐深蓝剪影模式（异步模型加载完成后亦自动生效，绝不闪现原色剧透） */
+  public setSilhouetteMode(enabled: boolean): void {
+    this.silhouetteMode = enabled;
+    if (enabled) {
+      if (this.state.xrayMode) {
+        this.state.xrayMode = false;
+        this.applyXrayToMaterials(false);
+      }
+      this.state.stageIndex = 0;
+      this.state.isSplitOpen = false;
+      this.splitAnim = 0;
+      this.wholeGroup.visible = true;
+      this.splitContainer.visible = false;
+    }
+    if (this.loaded) {
+      applySilhouetteToGroup(this.wholeGroup, enabled, this.savedSilhouetteMats);
+    }
   }
 
   private animateCameraToAnchor(partId: string): void {
