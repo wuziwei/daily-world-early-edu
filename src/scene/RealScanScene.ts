@@ -281,8 +281,8 @@ export class RealScanScene {
     const centerU = slice ? slice.centerU : 0;
     const centerV = slice ? slice.centerV : 0;
 
-    // 牛油果与荔枝左右两半区分：左半 A 呈现真实空果核窝，右半 B 半嵌立体有机果核！
-    const needsDistinctHalves = this.itemId === 'avocado' || this.itemId === 'lychee';
+    // 牛油果、荔枝与水蜜桃左右两半区分：左半 A 呈现真实空果核窝，右半 B 半嵌立体有机果核！
+    const needsDistinctHalves = this.itemId === 'avocado' || this.itemId === 'lychee' || this.itemId === 'peach';
     const pbrA = getContourAwareCutFacePBR(this.config.cutFace, slice, needsDistinctHalves ? 'A' : 'B');
     const pbrB = needsDistinctHalves
       ? getContourAwareCutFacePBR(this.config.cutFace, slice, 'B')
@@ -418,18 +418,19 @@ export class RealScanScene {
       this.halfB.add(clearB);
       this.stencilMeshes.push(clearB);
 
-      // 真实半嵌式有机木质果核（稳稳嵌在右半果肉凹窝中，随右半一起旋转，绝不悬空像塑料蛋！）
-      if (this.itemId === 'avocado' || this.itemId === 'lychee') {
+      // 真实半嵌式有机木质果核（牛油果 / 荔枝 / 水蜜桃稳稳嵌在右半果肉凹窝中，绝不悬空像塑料蛋！）
+      if (this.itemId === 'avocado' || this.itemId === 'lychee' || this.itemId === 'peach') {
         const pitKind = this.itemId;
         const pitTex = createOrganicPitPBR(pitKind);
-        const pitRad = pbrB.coreRadiusWorld * (pitKind === 'avocado' ? 0.52 : 0.36);
+        const pitRad =
+          pbrB.coreRadiusWorld * (pitKind === 'avocado' ? 0.52 : pitKind === 'peach' ? 0.44 : 0.36);
         const pitGeo = new THREE.SphereGeometry(pitRad, 32, 26);
         // 有机水滴微椭圆轮廓（非僵硬圆球），并半嵌于右半果肉平面
-        pitGeo.scale(0.76, pitKind === 'avocado' ? 1.14 : 1.24, 0.92);
+        pitGeo.scale(0.76, pitKind === 'avocado' ? 1.14 : pitKind === 'peach' ? 1.18 : 1.24, 0.92);
         const pitMat = new THREE.MeshPhysicalMaterial({
           map: pitTex.albedo,
           normalMap: pitTex.normal,
-          normalScale: new THREE.Vector2(1.2, 1.2),
+          normalScale: new THREE.Vector2(pitKind === 'peach' ? 2.1 : 1.2, pitKind === 'peach' ? 2.1 : 1.2),
           roughness: pitTex.roughness,
           clearcoat: pitTex.clearcoat,
           clearcoatRoughness: 0.28,

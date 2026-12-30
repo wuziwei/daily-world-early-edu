@@ -14,7 +14,19 @@ export type CutFaceKind =
   | 'sweet_potato'
   | 'ginger'
   | 'croissant'
-  | 'burger_bun';
+  | 'burger_bun'
+  | 'strawberry'
+  | 'dragon_fruit'
+  | 'mango'
+  | 'peach'
+  | 'tomato'
+  | 'carrot'
+  | 'bell_pepper'
+  | 'eggplant'
+  | 'cucumber'
+  | 'mushroom'
+  | 'pumpkin'
+  | 'baguette';
 
 export interface CutFacePBR {
   albedo: THREE.CanvasTexture;
@@ -36,7 +48,7 @@ export interface OrganicPitPBR {
 }
 
 const cache = new Map<string, CutFacePBR>();
-const pitCache = new Map<'avocado' | 'lychee', OrganicPitPBR>();
+const pitCache = new Map<'avocado' | 'lychee' | 'peach', OrganicPitPBR>();
 
 function fastHash(x: number, y: number, s: number): number {
   let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s | 0, 1442695041)) | 0;
@@ -424,6 +436,232 @@ export function getContourAwareCutFacePBR(
         roughness = 0.36;
         clearcoat = 0.45;
         normalStrength = 2.1;
+      } else if (kind === 'strawberry') {
+        // 草莓纵切：鲜红多汁外肉 -> 奶白微粉辐射维管束 -> 淡粉心髓
+        const ray = Math.pow(Math.sin(ang * 14 + nMed * 2.2) * 0.5 + 0.5, 1.4);
+        if (dEdge < 7) {
+          rgb = lerpRGB([168, 16, 26], [224, 34, 46], dEdge / 7);
+        } else if (edgeNorm < 0.34) {
+          rgb = lerpRGB([224, 34, 46], [242, 74, 84], (edgeNorm - 7 / maxD) / Math.max(0.05, 0.34 - 7 / maxD));
+        } else if (rCore < 0.24) {
+          rgb = lerpRGB([252, 232, 228], [248, 168, 168], rCore / 0.24);
+          h -= (0.24 - rCore) * 1.6;
+        } else {
+          rgb = lerpRGB([246, 108, 114], [252, 212, 208], ray * 0.62 * Math.max(0, 1 - rCore * 0.72));
+        }
+        const grain = (nFine - 0.5) * 14;
+        rgb = [rgb[0] + grain, rgb[1] + grain * 0.8, rgb[2] + grain * 0.8];
+        h += nFine * 0.42 + ray * 0.25;
+        roughness = 0.14;
+        clearcoat = 0.92;
+        normalStrength = 2.0;
+      } else if (kind === 'dragon_fruit') {
+        // 火龙果：鲜艳玫红厚皮 -> 淡粉皮内边 -> 雪白半透明多汁果肉（后续叠加黑芝麻籽）
+        if (dEdge < 13) {
+          rgb = lerpRGB([188, 18, 86], [228, 42, 114], dEdge / 13);
+        } else if (dEdge < 22) {
+          rgb = lerpRGB([242, 146, 182], [244, 245, 248], (dEdge - 13) / 9);
+        } else {
+          const moist = (nFine - 0.5) * 10 + (nMed - 0.5) * 8;
+          rgb = [244 + moist, 245 + moist, 247 + moist];
+        }
+        h = nFine * 0.3 + nMed * 0.2;
+        roughness = 0.15;
+        clearcoat = 0.92;
+        normalStrength = 1.9;
+      } else if (kind === 'mango') {
+        // 芒果纵切：青橙外皮 -> 丝滑金黄橙熟果肉（细密纵向纤维）-> 中央扁椭圆形淡黄纤维果核
+        const fiber = smoothNoise(x * 0.5, y * 2.4, 14, 773);
+        if (dEdge < 7) {
+          rgb = lerpRGB([206, 112, 24], [248, 178, 22], dEdge / 7);
+        } else {
+          rgb = lerpRGB([250, 178, 20], [254, 208, 56], fiber * 0.55 + edgeNorm * 0.35);
+        }
+        // 中央扁长淡奶黄芒果核区域
+        const pitDist = Math.hypot(dx / (maxD * 0.32), dy / (maxD * 0.62));
+        if (pitDist < 1) {
+          const pitEdge = Math.max(0, 1 - pitDist);
+          const pitFib = smoothNoise(x * 0.8, y * 3.0, 9, 787);
+          const pitCol = lerpRGB([242, 224, 168], [224, 198, 128], pitFib);
+          rgb = lerpRGB(rgb, pitCol, Math.min(1, pitEdge * 2.4));
+          h += pitEdge * 1.1;
+        } else {
+          h = fiber * 0.45 + nFine * 0.25;
+        }
+        roughness = 0.16;
+        clearcoat = 0.88;
+        normalStrength = 1.7;
+      } else if (kind === 'peach') {
+        // 水蜜桃：淡粉绒皮 -> 奶白泛嫩粉多汁果肉 -> 靠近桃核的经典绯红辐射纹与空核窝
+        const ray = Math.sin(ang * 24 + nMed * 3.0) * 0.5 + 0.5;
+        if (dEdge < 7) {
+          rgb = lerpRGB([214, 88, 92], [248, 186, 172], dEdge / 7);
+        } else if (edgeNorm < 0.26) {
+          rgb = lerpRGB([248, 202, 184], [252, 238, 212], (edgeNorm - 7 / maxD) / Math.max(0.05, 0.26 - 7 / maxD));
+        } else {
+          rgb = lerpRGB([252, 238, 212], [248, 222, 186], nMed * 0.6);
+        }
+        // 桃核周围经典的绯红沁色辐射纹
+        if (rCore < 0.66) {
+          const blush = Math.max(0, 1 - rCore / 0.66);
+          rgb = lerpRGB(rgb, [204, 34, 62], blush * blush * (0.48 + ray * 0.38));
+        }
+        if (rCore < 0.48) {
+          const bowl = Math.sqrt(Math.max(0, 1 - rCore / 0.48));
+          if (variant === 'A') {
+            rgb = lerpRGB(rgb, [142, 34, 46], Math.min(1, bowl * 0.88));
+            h -= bowl * 3.6;
+          } else {
+            rgb = lerpRGB(rgb, [122, 26, 38], bowl * 0.48);
+            h -= bowl * 1.4;
+          }
+        } else {
+          h = nFine * 0.35 + ray * 0.18;
+        }
+        roughness = 0.16;
+        clearcoat = 0.9;
+        normalStrength = 1.9;
+      } else if (kind === 'tomato') {
+        // 西红柿横切：亮红薄皮 + 肥厚粉红肉壁 + 中心肉柱 + 4 室深红透明籽冻腔
+        if (dEdge < 6) {
+          rgb = lerpRGB([176, 18, 16], [228, 42, 34], dEdge / 6);
+        } else if (dEdge < 28 || rCore < 0.24) {
+          rgb = lerpRGB([236, 62, 52], [246, 114, 102], nFine * 0.45 + nMed * 0.3);
+          h = 0.7 + nFine * 0.25;
+        } else {
+          const wall = Math.abs(Math.sin(ang * 2));
+          if (wall < 0.24) {
+            // 十字隔膜肉壁
+            rgb = lerpRGB([236, 68, 56], [246, 126, 112], 1 - wall / 0.24);
+            h = 0.75;
+          } else {
+            // 晶亮深红番茄籽冻腔
+            const gel = smoothNoise(x, y, 14, 809);
+            rgb = lerpRGB([172, 24, 18], [218, 54, 34], gel * 0.7 + nFine * 0.3);
+            h = -1.1 + gel * 0.6;
+          }
+        }
+        roughness = 0.11;
+        clearcoat = 0.96;
+        normalStrength = 2.4;
+      } else if (kind === 'carrot') {
+        // 胡萝卜横切：深橙外皮 -> 饱满鲜橙韧皮部（放射微纹）-> 浅橙木质部中心柱
+        const ray = Math.sin(ang * 32) * 0.5 + 0.5;
+        if (dEdge < 7) {
+          rgb = lerpRGB([194, 72, 12], [238, 108, 18], dEdge / 7);
+        } else if (rCore < 0.44) {
+          // 略浅金橙色中心木质部（带微微多边形环线）
+          const cambium = Math.abs(rCore - 0.42) < 0.03 ? 0.35 : 0;
+          rgb = lerpRGB([250, 152, 46], [232, 118, 22], cambium + nFine * 0.22);
+          h = 0.35 + nFine * 0.25;
+        } else {
+          rgb = lerpRGB([242, 102, 14], [250, 128, 28], ray * 0.35 + nFine * 0.35);
+          h = 0.55 + ray * 0.22;
+        }
+        roughness = 0.24;
+        clearcoat = 0.74;
+        normalStrength = 1.8;
+      } else if (kind === 'bell_pepper') {
+        // 红甜椒纵切：亮红肥厚果肉壁 + 中空红腔 + 中心乳白胎座棱与小籽
+        if (dEdge < 7) {
+          rgb = lerpRGB([164, 14, 16], [224, 24, 24], dEdge / 7);
+        } else if (dEdge < 34) {
+          // 肥厚清脆甜椒肉壁
+          rgb = lerpRGB([232, 34, 28], [244, 78, 66], (dEdge - 7) / 27);
+          h = 1.2 + nFine * 0.25;
+        } else if (rCore < 0.34) {
+          // 中央白色胎座轴柱
+          rgb = lerpRGB([250, 246, 232], [238, 226, 198], nFine * 0.5);
+          h = 0.4 + nFine * 0.3;
+        } else {
+          // 光泽暗红中空内壁
+          const rib = Math.abs(Math.sin(ang * 2)) < 0.14;
+          rgb = rib ? [246, 212, 198] : lerpRGB([148, 20, 18], [186, 36, 30], nMed);
+          h = rib ? 0.2 : -2.2 + nMed * 0.4;
+        }
+        roughness = 0.16;
+        clearcoat = 0.9;
+        normalStrength = 2.5;
+      } else if (kind === 'eggplant') {
+        // 紫茄子：深邃黑紫薄皮 -> 淡青绿皮下边 -> 乳白海绵绵密果肉
+        if (dEdge < 9) {
+          rgb = lerpRGB([46, 16, 62], [116, 152, 76], dEdge / 9);
+        } else if (dEdge < 18) {
+          rgb = lerpRGB([194, 212, 152], [242, 238, 212], (dEdge - 9) / 9);
+        } else {
+          const sponge = fbm2(x, y, 14, 823);
+          rgb = lerpRGB([236, 230, 198], [248, 244, 224], sponge);
+          h = sponge * 0.65;
+        }
+        roughness = 0.52;
+        clearcoat = 0.2;
+        normalStrength = 1.8;
+      } else if (kind === 'cucumber') {
+        // 黄瓜横切：翠绿深皮 -> 淡绿脆肉 -> 三室半透明水润淡白籽心
+        if (dEdge < 9) {
+          rgb = lerpRGB([24, 86, 28], [112, 178, 72], dEdge / 9);
+        } else if (rCore < 0.54) {
+          const lobe = Math.abs(Math.sin(ang * 1.5));
+          const watery = smoothNoise(x, y, 12, 839);
+          rgb = lerpRGB([212, 236, 182], [238, 248, 218], watery * 0.6 + (1 - lobe) * 0.35);
+          h = -0.35 + watery * 0.45;
+        } else {
+          rgb = lerpRGB([192, 226, 152], [218, 238, 186], (edgeNorm - 0.1) * 0.8 + nFine * 0.2);
+          h = 0.4 + nFine * 0.25;
+        }
+        roughness = 0.13;
+        clearcoat = 0.94;
+        normalStrength = 1.9;
+      } else if (kind === 'mushroom') {
+        // 香菇纵切：深棕菌盖表皮 -> 象牙白厚实菌肉 + 下方淡棕放射菌褶质感
+        if (dEdge < 9) {
+          rgb = lerpRGB([92, 62, 38], [176, 144, 108], dEdge / 9);
+        } else {
+          const gillZone = dy > 0 && rCore > 0.28;
+          const fib = smoothNoise(x * 1.8, y * 0.6, 10, 857);
+          if (gillZone) {
+            const stripe = Math.sin(x * 0.55) * 0.5 + 0.5;
+            rgb = lerpRGB([206, 184, 152], [238, 226, 204], stripe * 0.7 + fib * 0.3);
+            h = stripe * 0.9;
+          } else {
+            rgb = lerpRGB([238, 232, 218], [250, 247, 238], fib * 0.6 + nFine * 0.4);
+            h = fib * 0.45;
+          }
+        }
+        roughness = 0.66;
+        clearcoat = 0.1;
+        normalStrength = 2.0;
+      } else if (kind === 'pumpkin') {
+        // 南瓜横切：橙红厚皮 -> 肥厚暖金橙瓜肉 -> 橙褐中空瓜瓤纤维腔
+        if (dEdge < 10) {
+          rgb = lerpRGB([194, 68, 16], [238, 118, 24], dEdge / 10);
+        } else if (edgeNorm < 0.48) {
+          const fib = smoothNoise(x, y, 18, 877);
+          rgb = lerpRGB([246, 144, 24], [252, 178, 52], fib * 0.5 + nFine * 0.3);
+          h = 0.85 + fib * 0.35;
+        } else {
+          // 中空深凹瓜瓤与纤维丝
+          const web = smoothNoise(x * 1.4, y * 1.4, 11, 881);
+          rgb = lerpRGB([164, 72, 14], [224, 128, 32], web * 0.75);
+          h = -2.0 + web * 0.9;
+        }
+        roughness = 0.32;
+        clearcoat = 0.48;
+        normalStrength = 2.4;
+      } else if (kind === 'baguette') {
+        // 法棍面包：焦脆深金烤壳 + 象牙麦香欧包芯（后续叠加大气孔）
+        if (dEdge < 13) {
+          rgb = lerpRGB([148, 82, 22], [214, 146, 56], dEdge / 13);
+        } else if (dEdge < 20) {
+          rgb = lerpRGB([224, 172, 92], [244, 232, 198], (dEdge - 13) / 7);
+        } else {
+          const crumb = fbm2(x, y, 18, 977);
+          rgb = lerpRGB([240, 228, 194], [252, 246, 224], crumb * 0.65 + nFine * 0.35);
+          h = crumb * 0.55;
+        }
+        roughness = 0.84;
+        clearcoat = 0.04;
+        normalStrength = 2.5;
       } else if (kind === 'burger_bun') {
         // 汉堡面包：沿真实圆顶轮廓的焦糖金黄薄烤皮 + 内部奶白温润发酵云朵面包心
         if (dEdge < 9) {
@@ -465,7 +703,7 @@ export function getContourAwareCutFacePBR(
   ctx.putImageData(img, 0, 0);
   aCtx.putImageData(aImg, 0, 0);
 
-  // 叠加高精细节特征（苹果维管束、猕猴桃黑芝麻籽环、石榴密布红宝石晶粒、牛角包立体蜂窝气孔）
+  // 叠加高精细节特征（苹果维管束、猕猴桃籽环、火龙果黑芝麻籽、番茄/甜椒/黄瓜/茄子/南瓜籽、石榴晶粒、面包气孔）
   if (kind === 'apple') {
     for (let i = 0; i < 10; i++) {
       const a = (i / 10) * Math.PI * 2;
@@ -490,6 +728,103 @@ export function getContourAwareCutFacePBR(
       ctx.beginPath();
       ctx.arc(sx - 1.2, sy - 1.0, 1.3, 0, Math.PI * 2);
       ctx.fill();
+    }
+  } else if (kind === 'dragon_fruit') {
+    // 190 颗均匀嵌于雪白果肉中的黑芝麻小籽（避开外缘玫红皮）
+    for (let k = 0; k < 190; k++) {
+      const a = k * 2.39996;
+      const r = 8 + Math.sqrt(k) * (maxD * 0.068);
+      const sx = Math.round(corePx + Math.cos(a) * r);
+      const sy = Math.round(corePy + Math.sin(a) * r);
+      if (sx < 18 || sx >= size - 18 || sy < 18 || sy >= size - 18) continue;
+      if (field && field.distToEdge[sy * size + sx] < 24) continue;
+      const rot = fastHash(k, 7, 613) * Math.PI;
+      ctx.fillStyle = '#141218';
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, 4.4, 2.3, rot, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.beginPath();
+      ctx.arc(sx - 0.9, sy - 0.7, 1.0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (kind === 'tomato') {
+    // 4 个籽腔内镶嵌晶莹浅黄番茄籽
+    for (let q = 0; q < 4; q++) {
+      const baseAng = q * (Math.PI / 2) + Math.PI / 4;
+      for (let j = 0; j < 7; j++) {
+        const a = baseAng + (j - 3) * 0.14;
+        const r = maxD * (0.42 + (j % 2) * 0.15);
+        const sx = corePx + Math.cos(a) * r;
+        const sy = corePy + Math.sin(a) * r;
+        ctx.fillStyle = '#F6DE88';
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, 5.2, 3.0, a, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.58)';
+        ctx.beginPath();
+        ctx.arc(sx - 1.2, sy - 0.8, 1.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (kind === 'bell_pepper') {
+    // 中心白色胎座周围密布小扁圆象牙白甜椒籽
+    for (let k = 0; k < 36; k++) {
+      const a = k * 2.39996;
+      const r = 6 + Math.sqrt(k) * (maxD * 0.048);
+      const sx = corePx + Math.cos(a) * r;
+      const sy = corePy + Math.sin(a) * r;
+      ctx.fillStyle = '#F5E7B2';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(180,148,78,0.45)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  } else if (kind === 'cucumber') {
+    // 三瓣中心整齐排列淡白水润黄瓜籽
+    for (let lobe = 0; lobe < 3; lobe++) {
+      const baseAng = lobe * ((Math.PI * 2) / 3) + 0.3;
+      for (let j = 0; j < 6; j++) {
+        const a = baseAng + (j - 2.5) * 0.18;
+        const r = maxD * (0.22 + (j % 2) * 0.14);
+        const sx = corePx + Math.cos(a) * r;
+        const sy = corePy + Math.sin(a) * r;
+        ctx.fillStyle = 'rgba(252, 254, 240, 0.88)';
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, 7.2, 3.6, a, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (kind === 'eggplant') {
+    // 细小浅褐色嫩茄籽分布于中内层果肉
+    for (let k = 0; k < 44; k++) {
+      const a = k * 2.39996;
+      const r = 18 + Math.sqrt(k) * (maxD * 0.068);
+      const sx = Math.round(corePx + Math.cos(a) * r);
+      const sy = Math.round(corePy + Math.sin(a) * r);
+      if (sx < 18 || sx >= size - 18 || sy < 18 || sy >= size - 18) continue;
+      if (field && field.distToEdge[sy * size + sx] < 32) continue;
+      ctx.fillStyle = 'rgba(164, 134, 84, 0.68)';
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, 3.2, 2.0, a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (kind === 'pumpkin') {
+    // 中空瓜瓤内饱满扁椭圆形乳白南瓜籽
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2 + (k % 2) * 0.12;
+      const r = maxD * (0.24 + (k % 3) * 0.1);
+      const sx = corePx + Math.cos(a) * r;
+      const sy = corePy + Math.sin(a) * r;
+      ctx.fillStyle = '#F7F0D8';
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, 9.5, 5.2, a, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#D4B678';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
     }
   } else if (kind === 'pomegranate') {
     // 在真实截面的内部区域（dEdge > 24）密布饱满多边形红宝石石榴籽，并留出 5 条自然淡黄隔膜
@@ -546,9 +881,10 @@ export function getContourAwareCutFacePBR(
         }
       }
     }
-  } else if (kind === 'croissant') {
-    // 真实法式牛角包大小交错的深邃蜂窝气孔（同时刻入暗部投影与负高度场）
-    for (let k = 0; k < 120; k++) {
+  } else if (kind === 'croissant' || kind === 'baguette') {
+    // 真实法式牛角包 / 法棍面包大小交错的深邃发酵蜂窝气孔（同时刻入暗部投影与负高度场）
+    const isBaguette = kind === 'baguette';
+    for (let k = 0; k < (isBaguette ? 110 : 120); k++) {
       const a = k * 2.39996;
       const r = 10 + Math.sqrt(k) * (maxD * 0.088);
       const px = Math.round(corePx + Math.cos(a) * r);
@@ -556,14 +892,14 @@ export function getContourAwareCutFacePBR(
       if (px < 12 || px >= size - 12 || py < 12 || py >= size - 12) continue;
       if (field && field.distToEdge[py * size + px] < 20) continue;
 
-      const rx = 5 + fastHash(k, 1, 931) * 14;
-      const ry = 3.5 + fastHash(k, 2, 931) * 9;
+      const rx = 5 + fastHash(k, 1, 931) * (isBaguette ? 16 : 14);
+      const ry = 3.5 + fastHash(k, 2, 931) * (isBaguette ? 11 : 9);
       const rot = a + fastHash(k, 5, 931);
 
       const cg = ctx.createRadialGradient(px, py, 1, px, py, Math.max(rx, ry));
-      cg.addColorStop(0, 'rgba(136, 86, 26, 0.72)');
-      cg.addColorStop(0.65, 'rgba(182, 128, 46, 0.45)');
-      cg.addColorStop(1, 'rgba(220, 174, 88, 0.0)');
+      cg.addColorStop(0, isBaguette ? 'rgba(154, 128, 86, 0.72)' : 'rgba(136, 86, 26, 0.72)');
+      cg.addColorStop(0.65, isBaguette ? 'rgba(198, 178, 136, 0.42)' : 'rgba(182, 128, 46, 0.45)');
+      cg.addColorStop(1, 'rgba(232, 214, 172, 0.0)');
       ctx.fillStyle = cg;
       ctx.beginPath();
       ctx.ellipse(px, py, rx, ry, rot, 0, Math.PI * 2);
@@ -673,9 +1009,9 @@ export function getContourAwareCutFacePBR(
 }
 
 /**
- * 真实有机木质果核 PBR（牛油果木质纤维核 / 荔枝温润深棕核），彻底告别反光塑料球感！
+ * 真实有机木质果核 PBR（牛油果木质纤维核 / 荔枝温润深棕核 / 水蜜桃凹凸深沟木质桃核），彻底告别反光塑料球感！
  */
-export function createOrganicPitPBR(kind: 'avocado' | 'lychee'): OrganicPitPBR {
+export function createOrganicPitPBR(kind: 'avocado' | 'lychee' | 'peach'): OrganicPitPBR {
   const hit = pitCache.get(kind);
   if (hit) return hit;
 
@@ -692,13 +1028,23 @@ export function createOrganicPitPBR(kind: 'avocado' | 'lychee'): OrganicPitPBR {
       const idx = y * size + x;
       const pi = idx * 4;
       // 纵向植物纤维 + 微妙斑驳有机种皮纹理
-      const streak = smoothNoise(x * 2.8, y * 0.5, 10, kind === 'avocado' ? 701 : 733);
-      const blotch = fbm2(x, y, 28, kind === 'avocado' ? 719 : 751);
+      const streak = smoothNoise(x * 2.8, y * 0.5, 10, kind === 'avocado' ? 701 : kind === 'peach' ? 743 : 733);
+      const blotch = fbm2(x, y, 28, kind === 'avocado' ? 719 : kind === 'peach' ? 757 : 751);
       const fine = fbm2(x, y, 6, 761);
-      const h = streak * 0.5 + blotch * 0.3 + fine * 0.2;
-      hBuf[idx] = h;
+      let h = streak * 0.5 + blotch * 0.3 + fine * 0.2;
 
-      if (kind === 'avocado') {
+      if (kind === 'peach') {
+        // 真实水蜜桃核：深邃蜿蜒凹凸沟壑 + 赤褐木质色
+        const furrow = Math.sin(x * 0.22 + blotch * 7.5) * Math.cos(y * 0.14 + streak * 4.2);
+        const ridge = furrow > -0.15 ? 1 : 0.15;
+        h = ridge * 1.45 + fine * 0.35;
+        const r = 92 + ridge * 64 + blotch * 22;
+        const g = 34 + ridge * 32 + blotch * 14;
+        const b = 22 + ridge * 18 + blotch * 10;
+        img.data[pi] = Math.max(0, Math.min(255, Math.round(r)));
+        img.data[pi + 1] = Math.max(0, Math.min(255, Math.round(g)));
+        img.data[pi + 2] = Math.max(0, Math.min(255, Math.round(b)));
+      } else if (kind === 'avocado') {
         // 真实牛油果核：温润哑光浅棕到赤褐木质纤维种皮
         const r = 122 + blotch * 44 + (streak - 0.5) * 28;
         const g = 74 + blotch * 28 + (streak - 0.5) * 20;
@@ -715,6 +1061,7 @@ export function createOrganicPitPBR(kind: 'avocado' | 'lychee'): OrganicPitPBR {
         img.data[pi + 1] = Math.max(0, Math.min(255, Math.round(g)));
         img.data[pi + 2] = Math.max(0, Math.min(255, Math.round(b)));
       }
+      hBuf[idx] = h;
       img.data[pi + 3] = 255;
     }
   }
@@ -726,12 +1073,12 @@ export function createOrganicPitPBR(kind: 'avocado' | 'lychee'): OrganicPitPBR {
   albedo.wrapT = THREE.RepeatWrapping;
   albedo.anisotropy = 8;
 
-  const normal = heightToNormal(hBuf, size, kind === 'avocado' ? 2.4 : 1.1);
+  const normal = heightToNormal(hBuf, size, kind === 'peach' ? 3.2 : kind === 'avocado' ? 2.4 : 1.1);
   const res: OrganicPitPBR = {
     albedo,
     normal,
-    roughness: kind === 'avocado' ? 0.68 : 0.24,
-    clearcoat: kind === 'avocado' ? 0.14 : 0.72,
+    roughness: kind === 'peach' ? 0.72 : kind === 'avocado' ? 0.68 : 0.24,
+    clearcoat: kind === 'peach' ? 0.12 : kind === 'avocado' ? 0.14 : 0.72,
   };
   pitCache.set(kind, res);
   return res;

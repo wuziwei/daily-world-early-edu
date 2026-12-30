@@ -141,12 +141,24 @@ for (const item of ALL_DAILY_ITEMS) {
     });
   }
 
-  // 4. 实拍扫描 3D 模型文件完整度检查（gltf + buffers + images）
+  // 4. 实拍扫描 3D 模型文件完整度检查（支持 .gltf + buffers/images 以及单文件 .glb 二进制格式）
   const scanCfg = REAL_SCAN_MODEL_CONFIGS[item.id];
   if (scanCfg) {
     const gltfFullPath = path.join(PUBLIC_DIR, scanCfg.url.replace(/^\//, ''));
     if (!fs.existsSync(gltfFullPath)) {
       errors.push(`[${item.id}] 缺少 3D 模型文件: ${scanCfg.url}`);
+    } else if (gltfFullPath.endsWith('.glb')) {
+      try {
+        const buf = fs.readFileSync(gltfFullPath);
+        if (buf.length < 1024 || buf.toString('ascii', 0, 4) !== 'glTF') {
+          errors.push(`[${item.id}] 无效或损坏的 .glb 二进制文件: ${scanCfg.url}`);
+        } else {
+          const jsonLen = buf.readUInt32LE(12);
+          JSON.parse(buf.subarray(20, 20 + jsonLen).toString('utf-8'));
+        }
+      } catch (err) {
+        errors.push(`[${item.id}] 解析 .glb 失败: ${err instanceof Error ? err.message : String(err)}`);
+      }
     } else {
       try {
         const gltfDir = path.dirname(gltfFullPath);

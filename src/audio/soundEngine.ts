@@ -583,6 +583,30 @@ export class SoundAndSpeechEngine {
         return true;
       }
 
+      case 'broccoli':
+      case 'corn':
+      case 'garlic':
+      case 'waffle':
+      case 'grape': {
+        // 鲜蔬/华夫饼清脆爽口「咔嚓」质感微音效
+        if (!this.noiseBuffer) return false;
+        [0, 0.065].forEach((offset, idx) => {
+          const noise = ctx.createBufferSource();
+          noise.buffer = this.noiseBuffer!;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(idx === 0 ? 2900 : 3800, now + offset);
+          filter.Q.setValueAtTime(2.0, now + offset);
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(idx === 0 ? 0.2 : 0.14, now + offset);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.048);
+          noise.connect(filter).connect(gain).connect(ctx.destination);
+          noise.start(now + offset);
+          noise.stop(now + offset + 0.055);
+        });
+        return true;
+      }
+
       default:
         return false;
     }

@@ -8,6 +8,8 @@ import { ADVENTURE_LIFE_SCAN_PACK } from './packs/adventureLifePack.ts';
 import { TECH_CRAFT_SCAN_PACK } from './packs/techCraftPack.ts';
 import { KITCHEN_GARDEN_SCAN_PACK } from './packs/kitchenGardenPack.ts';
 import { DAILY_TOOLS_SCAN_PACK } from './packs/dailyToolsPack.ts';
+import { FRESH_PRODUCE_SCAN_PACK } from './packs/freshProducePack.ts';
+import { BAKERY_TABLE_SCAN_PACK } from './packs/bakeryTablePack.ts';
 import {
   buildItemDefinition,
   buildMultilingualLexicon,
@@ -23,7 +25,7 @@ import type {
 } from './types.ts';
 
 /**
- * 所有实拍扫描（Poly Haven CC0）物品蓝图总注册表
+ * 所有实拍扫描（Poly Haven CC0 + NVIDIA SimReady CC BY 4.0）物品蓝图总注册表
  * 扩展新物品只需在 src/data/packs/ 添加蓝图并在此数组注册，即可自动生效于 3D 场景、四语词卡、分龄科普与语音管线。
  */
 export const ALL_SCAN_BLUEPRINTS: readonly ScanItemBlueprint[] = [
@@ -37,6 +39,8 @@ export const ALL_SCAN_BLUEPRINTS: readonly ScanItemBlueprint[] = [
   ...TECH_CRAFT_SCAN_PACK,
   ...KITCHEN_GARDEN_SCAN_PACK,
   ...DAILY_TOOLS_SCAN_PACK,
+  ...FRESH_PRODUCE_SCAN_PACK,
+  ...BAKERY_TABLE_SCAN_PACK,
 ];
 
 /** 红富士苹果沿用独立精品科普定义，在此统一登记其 CC0 实拍扫描 3D 场景配置 */
