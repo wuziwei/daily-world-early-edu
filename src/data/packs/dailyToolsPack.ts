@@ -15,8 +15,8 @@ export const DAILY_TOOLS_SCAN_PACK: readonly ScanItemBlueprint[] = [
     aliases: ['电子手表', '电子表', '手表', '数字手表', '运动手表', 'digital watch', 'wrist watch', 'watch'],
     model: {
       url: '/models/digital_wrist_watch/digital_wrist_watch_1k.gltf',
-      targetSize: 2.02,
-      defaultRotation: [0.52, 0.22, -0.62],
+      targetSize: 1.96,
+      defaultRotation: [0.92, 0.12, 0],
       splitAxis: 'none',
     },
     lookAndFeel: '轻便贴腕的经典液晶数字电子手表，表镜清澈透亮，按下侧面小键能看时分秒、秒表计时还能亮起小夜灯！',
@@ -29,7 +29,7 @@ export const DAILY_TOOLS_SCAN_PACK: readonly ScanItemBlueprint[] = [
       {
         id: 'lcd_face',
         color: '#0EA5E9',
-        anchor: [0, 0.14, 0.18],
+        anchor: [-0.36, 0.34, 0.18],
         name: '清晰数字液晶屏',
         toddlerName: '亮亮跳动数字脸',
         scientistName: '低功耗七段码 LCD 显示屏',
@@ -46,7 +46,7 @@ export const DAILY_TOOLS_SCAN_PACK: readonly ScanItemBlueprint[] = [
       {
         id: 'buttons',
         color: '#F59E0B',
-        anchor: [0.34, 0.08, 0.1],
+        anchor: [0.46, 0.02, 0.12],
         name: '秒表与夜光按键',
         toddlerName: '嘀嘀小按钮',
         scientistName: '多功能模式与计时微动键',
