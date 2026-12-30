@@ -27,12 +27,22 @@ for (const [itemId, lex] of Object.entries(MULTILINGUAL_LEXICON)) {
   const primaryItemWord = itemTc.word.split('/')[0].replace(/[（(][^）)]*[）)]/g, '').trim();
   clips.push({
     itemId,
+    key: `word_teochew_${itemId}`,
+    text: primaryItemWord,
+  });
+  clips.push({
+    itemId,
     key: `lang_teochew_${itemId}_item`,
     text: `${primaryItemWord}！${itemTc.sentence}`,
   });
   for (const [partId, byLang] of Object.entries(lex.parts)) {
     const pTc = byLang.teochew;
     const primaryPartWord = pTc.word.split('/')[0].replace(/[（(][^）)]*[）)]/g, '').trim();
+    clips.push({
+      itemId,
+      key: `word_teochew_${itemId}_part_${partId}`,
+      text: primaryPartWord,
+    });
     clips.push({
       itemId,
       key: `lang_teochew_${itemId}_part_${partId}`,

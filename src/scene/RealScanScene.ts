@@ -54,6 +54,7 @@ export class RealScanScene {
   private clipPlaneA = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0.001);
   private clipPlaneB = new THREE.Plane(new THREE.Vector3(1, 0, 0), 0.001);
   private sliceData: ExactSliceData | null = null;
+  private sliceCoreLocal: THREE.Vector3 | null = null;
   private capMaterials: THREE.MeshPhysicalMaterial[] = [];
   private stencilMeshes: THREE.Object3D[] = [];
 
@@ -176,21 +177,22 @@ export class RealScanScene {
 
     let result: THREE.MeshStandardMaterial;
     if (isGlass) {
-      // 真实光学透亮玻璃镜片（清澈通透带柔和棚拍高光，告别灰白发蒙）
+      // 真实光学透亮玻璃镜片（清澈浅蓝光学通透感，不投射不透明实心黑影）
       result = new THREE.MeshPhysicalMaterial({
         name: std.name,
-        color: new THREE.Color(0xf2f9ff),
+        color: new THREE.Color(0xd2ebf8),
         roughness: 0.04,
         metalness: 0.0,
         transparent: true,
-        opacity: 0.24,
+        opacity: 0.3,
         clearcoat: 1.0,
         clearcoatRoughness: 0.03,
-        reflectivity: 0.9,
-        envMapIntensity: 1.55,
+        reflectivity: 0.92,
+        envMapIntensity: 1.45,
         depthWrite: false,
         side: THREE.DoubleSide,
       });
+      result.userData = { ...result.userData, isGlass: true };
     } else {
       result = std.clone();
       // 提高纹理各向异性过滤，微距斜视角依然锐利
@@ -200,7 +202,7 @@ export class RealScanScene {
       if (result.alphaTest > 0) {
         result.side = THREE.DoubleSide;
       }
-      result.envMapIntensity = 1.05;
+      result.envMapIntensity = 0.96;
     }
 
     if (clipPlane) {
@@ -325,6 +327,7 @@ export class RealScanScene {
       });
 
     if (axis === 'y') {
+      this.sliceCoreLocal = new THREE.Vector3(pbrB.coreU, 0.02, pbrB.coreV);
       // 水平横切（苹果 / 洋葱）：halfA 为上半(法线朝 -Y)，halfB 为下半(法线朝 +Y)
       const geoA = new THREE.PlaneGeometry(widthU, heightV);
       flipPlaneUV(geoA, false, true);
@@ -380,6 +383,7 @@ export class RealScanScene {
         }
       }
     } else {
+      this.sliceCoreLocal = new THREE.Vector3(0.02, pbrB.coreV, pbrB.coreU);
       // 垂直纵切：halfA 为左半(x<=0，法线朝 +X)，halfB 为右半(x>=0，法线朝 -X)
       const geoA = new THREE.PlaneGeometry(widthU, heightV);
       flipPlaneUV(geoA, true, false);
@@ -480,11 +484,12 @@ export class RealScanScene {
           clone.traverse((obj) => {
             if ((obj as THREE.Mesh).isMesh) {
               const mesh = obj as THREE.Mesh;
-              mesh.castShadow = true;
-              mesh.receiveShadow = true;
-              mesh.renderOrder = 0;
               const origMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
               const enhanced = origMats.map((m) => this.enhanceClonedMaterial(m, clipPlane));
+              const isAllGlass = enhanced.every((m) => Boolean(m.userData?.isGlass));
+              mesh.castShadow = !isAllGlass;
+              mesh.receiveShadow = !isAllGlass;
+              mesh.renderOrder = isAllGlass ? 2 : 0;
               mesh.material = Array.isArray(mesh.material) ? enhanced : enhanced[0];
             }
           });
@@ -737,8 +742,46 @@ export class RealScanScene {
     if (this.callbacks.onHotspotsUpdate && this.loaded) {
       const w = this.runtime.renderer.domElement.clientWidth;
       const h = this.runtime.renderer.domElement.clientHeight;
+      const outerId = this.config.partOrder[0];
+      const fleshId = this.config.partOrder[1];
+      const coreId = this.config.partOrder[2];
+
       const list: GenericHotspot[] = Object.entries(this.anchors).map(([id, anchor]) => {
-        const pt = anchor.clone().applyMatrix4(this.root.matrixWorld);
+        let pt: THREE.Vector3;
+        if (showingSplit) {
+          if (this.config.splitAxis === 'x') {
+            if (id === coreId && this.sliceCoreLocal) {
+              // 果核/中心标注精准锁定右半实体果核正中
+              pt = this.sliceCoreLocal.clone().applyMatrix4(this.halfB.matrixWorld);
+            } else if (id === fleshId) {
+              // 果肉标注落在左半明亮剖面中上部
+              const y = this.sliceCoreLocal ? this.sliceCoreLocal.y + 0.28 : anchor.y;
+              const z = this.sliceCoreLocal ? this.sliceCoreLocal.z : 0;
+              pt = new THREE.Vector3(-0.02, y, z).applyMatrix4(this.halfA.matrixWorld);
+            } else if (id === outerId) {
+              // 外皮标注贴靠右半外侧表皮边缘，不遮挡果核
+              pt = new THREE.Vector3(Math.max(0.42, Math.abs(anchor.x) * 0.72), anchor.y + 0.12, anchor.z * 0.35).applyMatrix4(
+                this.halfB.matrixWorld
+              );
+            } else {
+              pt = anchor.clone().applyMatrix4(this.root.matrixWorld);
+            }
+          } else {
+            // 水平横切（苹果 / 洋葱）：外皮跟上半盖，果肉与五角星果心贴下半切面
+            if (id === outerId) {
+              pt = anchor.clone().applyMatrix4(this.halfA.matrixWorld);
+            } else if (id === coreId && this.sliceCoreLocal) {
+              pt = this.sliceCoreLocal.clone().applyMatrix4(this.halfB.matrixWorld);
+            } else if (id === fleshId) {
+              pt = new THREE.Vector3(anchor.x * 0.62, 0.02, anchor.z * 0.62).applyMatrix4(this.halfB.matrixWorld);
+            } else {
+              pt = anchor.clone().applyMatrix4(this.root.matrixWorld);
+            }
+          }
+        } else {
+          pt = anchor.clone().applyMatrix4(this.root.matrixWorld);
+        }
+
         const proj = pt.project(this.runtime.camera);
         return {
           id,

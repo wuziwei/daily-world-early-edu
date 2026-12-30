@@ -185,16 +185,18 @@
               </div>
             </div>
 
-            <!-- 非普通话时展示：多语言 / 潮汕方言对照词卡 + 亲子录音 -->
+            <!-- 全四语词卡：将「单独读名称/单词」与「朗读完整介绍/例句」彻底分离，方便亲子单词教学 -->
             <div id="lang-card" class="lang-card" hidden>
               <div class="lang-card-top">
-                <div class="lang-word-row">
+                <button type="button" id="btn-lang-word-trigger" class="lang-word-trigger" title="点击只读名称/单词">
+                  <span class="lang-word-icon" aria-hidden="true">🔊</span>
                   <strong id="lang-word" class="lang-word">Eggshell</strong>
                   <span id="lang-phonetic" class="lang-phonetic">/ˈeɡ.ʃel/</span>
-                </div>
+                </button>
                 <div class="lang-actions">
-                  <button type="button" id="btn-lang-speak" class="speak-btn">听发音</button>
-                  <button type="button" id="btn-dialect-rec" class="speak-btn" hidden>录潮汕原声</button>
+                  <button type="button" id="btn-lang-word" class="speak-btn speak-btn-word" title="只读当前名称/单词">读名称</button>
+                  <button type="button" id="btn-lang-speak" class="speak-btn" title="朗读完整介绍或例句">读介绍</button>
+                  <button type="button" id="btn-dialect-rec" class="speak-btn" hidden>录家人原声</button>
                 </div>
               </div>
               <p id="lang-sentence" class="body-copy"></p>
@@ -206,7 +208,7 @@
                 <h2 id="age-stage-heading" class="panel-heading">5-7 岁 · 好奇探索</h2>
                 <p id="age-stage-subtitle" class="muted-copy"></p>
               </div>
-              <button type="button" id="btn-speak" class="speak-btn" title="朗读当前讲解">朗读</button>
+              <button type="button" id="btn-speak" class="speak-btn" title="朗读当前完整讲解">读讲解</button>
             </div>
 
             <div class="panel-tabs" role="tablist" aria-label="知识板块切换">

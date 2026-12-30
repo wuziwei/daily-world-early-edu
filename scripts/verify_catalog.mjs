@@ -42,6 +42,7 @@ for (const item of ALL_DAILY_ITEMS) {
     errors.push(`[${item.id}] 缺少 ZH_ITEM_INTROS 普通话认名开场定义`);
   } else {
     if (!intro.phonetic?.trim()) errors.push(`[${item.id}] 缺少普通话拼音`);
+    expectedAudio.add(`word_zh_${item.id}`);
     for (const age of ages) {
       if (!intro.introByAge?.[age]?.trim()) {
         errors.push(`[${item.id}] 缺少 ${age} 普通话认名开场句`);
@@ -60,6 +61,7 @@ for (const item of ALL_DAILY_ITEMS) {
       if (!entry?.word?.trim() || !entry?.phonetic?.trim() || !entry?.sentence?.trim()) {
         errors.push(`[${item.id}] 物品级 ${lang} 词卡不完整`);
       }
+      expectedAudio.add(`word_${lang}_${item.id}`);
       expectedAudio.add(`lang_${lang}_${item.id}_item`);
     }
     for (const part of item.parts) {
@@ -83,12 +85,14 @@ for (const item of ALL_DAILY_ITEMS) {
         ) {
           errors.push(`[${item.id}.${part.id}] 英文部位词疑似模板占位: "${entry.word}"`);
         }
+        expectedAudio.add(`word_${lang}_${item.id}_part_${part.id}`);
         expectedAudio.add(`lang_${lang}_${item.id}_part_${part.id}`);
       }
     }
     // 兼容检查 lex.parts 中的额外键（如历史 apple 附加部位）
     for (const extraPartId of Object.keys(lex.parts ?? {})) {
       for (const lang of ['en', 'yue', 'teochew']) {
+        expectedAudio.add(`word_${lang}_${item.id}_part_${extraPartId}`);
         expectedAudio.add(`lang_${lang}_${item.id}_part_${extraPartId}`);
       }
     }
@@ -105,6 +109,7 @@ for (const item of ALL_DAILY_ITEMS) {
     }
   }
   for (const part of item.parts) {
+    expectedAudio.add(`word_zh_${item.id}_part_${part.id}`);
     const tDesc = part.content?.toddler?.structure?.trim();
     const sDesc = part.content?.scientist?.structure?.trim();
     if (tDesc && sDesc && tDesc === sDesc) {

@@ -37,8 +37,9 @@ import { MULTILINGUAL_LEXICON, ZH_ITEM_INTROS } from './src/data/languages.ts';
 const clips = [];
 const ages = ['toddler', 'explorer', 'scientist'];
 
-// 第一步：所有物品的普通话「先教物品名称」开场语音（item_intro_{age}_{itemId}）
+// 第一步：所有物品的普通话「先教物品名称」开场语音（item_intro_{age}_{itemId}）与纯单词教学语音（word_zh_{itemId}）
 for (const [itemId, intro] of Object.entries(ZH_ITEM_INTROS)) {
+  clips.push({ itemId, key: `word_zh_${itemId}`, preset: 'explorer', text: intro.word });
   for (const age of ages) {
     clips.push({ itemId, key: `item_intro_${age}_${itemId}`, preset: age, text: intro.introByAge[age] });
   }
@@ -52,6 +53,8 @@ for (const item of ALL_DAILY_ITEMS) {
     }
   }
   for (const part of item.parts) {
+    const cleanPartName = part.content.explorer.name.replace(/[（(][^）)]*[）)]/g, '').trim();
+    clips.push({ itemId: item.id, key: `word_zh_${item.id}_part_${part.id}`, preset: 'explorer', text: cleanPartName });
     for (const age of ages) {
       clips.push({ itemId: item.id, key: `${prefix}part_${age}_${part.id}`, preset: age, text: part.content[age].narration });
     }
@@ -67,9 +70,15 @@ for (const item of ALL_DAILY_ITEMS) {
   }
 }
 
-// 英语美式卡通童声（en-US-AnaNeural）与粤语自然女声（zh-HK-HiuGaaiNeural）
+// 英语美式卡通童声（en-US-AnaNeural）与粤语自然女声（zh-HK-HiuGaaiNeural）：完整例句 + 独立纯单词教学音
 for (const [itemId, lex] of Object.entries(MULTILINGUAL_LEXICON)) {
   for (const lang of ['en', 'yue']) {
+    clips.push({
+      itemId,
+      key: `word_${lang}_${itemId}`,
+      preset: lang,
+      text: lex.item[lang].word,
+    });
     clips.push({
       itemId,
       key: `lang_${lang}_${itemId}_item`,
@@ -78,6 +87,12 @@ for (const [itemId, lex] of Object.entries(MULTILINGUAL_LEXICON)) {
     });
     for (const [partId, byLang] of Object.entries(lex.parts)) {
       const entry = byLang[lang];
+      clips.push({
+        itemId,
+        key: `word_${lang}_${itemId}_part_${partId}`,
+        preset: lang,
+        text: entry.word,
+      });
       clips.push({
         itemId,
         key: `lang_${lang}_${itemId}_part_${partId}`,

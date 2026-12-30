@@ -132,10 +132,12 @@ class EarlyEduApp {
   private catalogLayersEl = byId<HTMLDivElement>('catalog-banner-layers');
 
   private langCardEl = byId<HTMLDivElement>('lang-card');
+  private langWordTriggerEl = byId<HTMLButtonElement>('btn-lang-word-trigger');
   private langWordEl = byId<HTMLElement>('lang-word');
   private langPhoneticEl = byId<HTMLSpanElement>('lang-phonetic');
   private langSentenceEl = byId<HTMLParagraphElement>('lang-sentence');
   private langNoteEl = byId<HTMLParagraphElement>('lang-note');
+  private langWordBtnEl = byId<HTMLButtonElement>('btn-lang-word');
   private langSpeakBtnEl = byId<HTMLButtonElement>('btn-lang-speak');
   private dialectRecBtnEl = byId<HTMLButtonElement>('btn-dialect-rec');
 
@@ -257,10 +259,10 @@ class EarlyEduApp {
   }
 
   /** 0ms 瞬切当前 3D 实物模型（共享单 WebGL 上下文 + 场景缓存复用） */
-  private selectItem(itemId: ItemId, speakIntro = false): void {
+  private selectItem(itemId: ItemId, speakWord = false): void {
     if (this.currentItemId === itemId && this.runtime) {
       this.resetActiveScene();
-      if (speakIntro) this.speakStage(0);
+      if (speakWord) this.speakItemWord();
       return;
     }
 
@@ -289,8 +291,8 @@ class EarlyEduApp {
     this.renderState();
     this.activateSceneForItem(itemId);
 
-    if (speakIntro) {
-      this.speakItemNameIntro();
+    if (speakWord) {
+      this.speakItemWord();
     }
   }
 
@@ -340,7 +342,7 @@ class EarlyEduApp {
       this.runtime?.snapCameraDefault();
       this.audio.playSelect();
       this.renderState();
-      this.speakItemNameIntro();
+      this.speakItemWord();
     });
     this.partsSelectorEl.appendChild(introBtn);
 
@@ -633,7 +635,80 @@ class EarlyEduApp {
       : `${this.currentItemId}_quiz_${this.ageGroup}_${qIdx}`;
   }
 
-  /** 第一步：不管哪种语言，先清晰播报“这个物品叫什么” */
+  /** 纯单词认读：只播报物品本身的名称（支持四语与潮汕家长原声），专供儿童识字/单词跟读教学 */
+  private speakItemWord(): void {
+    if (this.language === 'en' || this.language === 'yue') {
+      const lex = MULTILINGUAL_LEXICON[this.currentItemId].item[this.language];
+      this.audio.speak(
+        lex.word,
+        this.ageGroup,
+        `word_${this.language}_${this.currentItemId}`,
+        this.language === 'en' ? 'en-US' : 'zh-HK'
+      );
+      return;
+    }
+    if (this.language === 'teochew') {
+      const recKey = `teochew_${this.currentItemId}_item`;
+      if (this.audio.hasCustomRecording(recKey)) {
+        this.audio.speak('', this.ageGroup, recKey);
+      } else {
+        const lex = MULTILINGUAL_LEXICON[this.currentItemId].item.teochew;
+        this.audio.speak(lex.word, this.ageGroup, `word_teochew_${this.currentItemId}`, 'zh-CN');
+      }
+      return;
+    }
+
+    const intro = ZH_ITEM_INTROS[this.currentItemId];
+    this.audio.speak(intro.word, this.ageGroup, `word_zh_${this.currentItemId}`, 'zh-CN');
+  }
+
+  /** 纯单词认读：根据当前选中状态，只读物品名称或只读当前构成部位词（绝不连带朗读整段介绍） */
+  private speakCurrentWord(): void {
+    const partId = this.viewState.selectedPart;
+    if (partId === ITEM_OVERVIEW_ID) {
+      this.speakItemWord();
+      return;
+    }
+    if (this.language === 'en' || this.language === 'yue') {
+      const lex = MULTILINGUAL_LEXICON[this.currentItemId].parts[partId]?.[this.language];
+      if (lex) {
+        this.audio.speak(
+          lex.word,
+          this.ageGroup,
+          `word_${this.language}_${this.currentItemId}_part_${partId}`,
+          this.language === 'en' ? 'en-US' : 'zh-HK'
+        );
+        return;
+      }
+      this.speakItemWord();
+      return;
+    }
+    if (this.language === 'teochew') {
+      const recKey = `teochew_${this.currentItemId}_${partId}`;
+      if (this.audio.hasCustomRecording(recKey)) {
+        this.audio.speak('', this.ageGroup, recKey);
+      } else {
+        const lex = MULTILINGUAL_LEXICON[this.currentItemId].parts[partId]?.teochew;
+        this.audio.speak(
+          lex?.word ?? '',
+          this.ageGroup,
+          `word_teochew_${this.currentItemId}_part_${partId}`,
+          'zh-CN'
+        );
+      }
+      return;
+    }
+
+    const part = this.getItem().parts.find((p) => p.id === partId);
+    if (!part) {
+      this.speakItemWord();
+      return;
+    }
+    const cleanName = part.content.explorer.name.replace(/[（(][^）)]*[）)]/g, '').trim();
+    this.audio.speak(cleanName, this.ageGroup, `word_zh_${this.currentItemId}_part_${partId}`, 'zh-CN');
+  }
+
+  /** 完整介绍播报：朗读物品的完整分龄介绍或外语/方言完整例句 */
   private speakItemNameIntro(): void {
     if (this.language === 'en' || this.language === 'yue') {
       const lex = MULTILINGUAL_LEXICON[this.currentItemId].item[this.language];
@@ -667,7 +742,7 @@ class EarlyEduApp {
 
   private speakStage(stageIdx: number): void {
     if (stageIdx === 0) {
-      this.speakItemNameIntro();
+      this.speakItemWord();
       return;
     }
     if (this.language === 'en' || this.language === 'yue') {
@@ -785,7 +860,15 @@ class EarlyEduApp {
       });
     });
 
-    // 词卡听发音按钮
+    // 单独只读名称/单词（点词条本身或「读名称/读单词」按钮）
+    this.langWordTriggerEl.addEventListener('click', () => {
+      this.speakCurrentWord();
+    });
+    this.langWordBtnEl.addEventListener('click', () => {
+      this.speakCurrentWord();
+    });
+
+    // 单独朗读完整介绍 / 例句
     this.langSpeakBtnEl.addEventListener('click', () => {
       this.speakPart(this.viewState.selectedPart);
     });
@@ -1103,28 +1186,37 @@ class EarlyEduApp {
     });
     this.audio.playSelect();
     this.renderState();
-    this.speakPart(this.viewState.selectedPart);
+    // 切换语言时仅播报该语言下的纯净物品名/部位单词，便于四语单词对比跟读教学
+    this.speakCurrentWord();
   }
 
   private renderLanguageCard(): void {
     const isOverview = this.viewState.selectedPart === ITEM_OVERVIEW_ID;
 
-    // 所有语言（包含普通话！）在「认识物品名称」阶段都展示醒目的名称 + 拼音/音标词卡
-    if (this.language === 'zh' && !isOverview) {
-      this.langCardEl.hidden = true;
-      return;
-    }
-
+    // 全四语（含普通话）与物品/部位任意阶段都保持独立词卡可见，随时可单独点读名称或完整介绍
     this.langCardEl.hidden = false;
+    this.langWordBtnEl.hidden = false;
+    this.langSpeakBtnEl.hidden = false;
+
     if (this.language === 'zh') {
       const zh = ZH_ITEM_INTROS[this.currentItemId];
-      this.langWordEl.textContent = zh.word;
-      this.langPhoneticEl.textContent = zh.phonetic;
-      this.langSentenceEl.textContent = zh.introByAge[this.ageGroup];
       this.dialectRecBtnEl.hidden = true;
-      this.langSpeakBtnEl.hidden = false;
-      this.langSpeakBtnEl.textContent = '读物品名';
       this.langNoteEl.hidden = true;
+      if (isOverview) {
+        this.langWordEl.textContent = zh.word;
+        this.langPhoneticEl.textContent = zh.phonetic;
+        this.langSentenceEl.textContent = zh.introByAge[this.ageGroup];
+        this.langWordBtnEl.textContent = '读名称';
+        this.langSpeakBtnEl.textContent = '读介绍';
+      } else {
+        const part = this.getItem().parts.find((p) => p.id === this.viewState.selectedPart);
+        const partContent = part?.content[this.ageGroup];
+        this.langWordEl.textContent = partContent?.name ?? zh.word;
+        this.langPhoneticEl.textContent = `${zh.word} · 构成词`;
+        this.langSentenceEl.textContent = partContent?.structure ?? zh.introByAge[this.ageGroup];
+        this.langWordBtnEl.textContent = '读词名';
+        this.langSpeakBtnEl.textContent = '读介绍';
+      }
       return;
     }
 
@@ -1143,16 +1235,21 @@ class EarlyEduApp {
       const hasRec = this.audio.hasCustomRecording(recKey);
       this.dialectRecBtnEl.hidden = false;
       this.dialectRecBtnEl.textContent = hasRec ? '重录原声' : '录家人原声';
-      this.langSpeakBtnEl.hidden = false;
-      this.langSpeakBtnEl.textContent = hasRec ? '播家长原声' : '听潮汕话';
+      this.langWordBtnEl.textContent = hasRec ? '播家长原声' : isOverview ? '读名称' : '读词名';
+      this.langSpeakBtnEl.textContent = '读例句';
       this.langNoteEl.hidden = false;
       this.langNoteEl.textContent = hasRec
-        ? '已覆盖为家庭真实潮汕原声，点击“播家长原声”直接教宝宝！'
-        : '已内置 CSY-Teochew-TTS 开源神经网络潮汕话语音（可直接点击「听潮汕话」试听，也支持随时录制阿公阿嬷原声覆盖）。';
+        ? '已覆盖为家庭真实潮汕原声，点击“播家长原声”单读词名教宝宝！'
+        : '点「读名称/读词名」只读单词，点「读例句」听整句介绍，也支持随时录制阿公阿嬷原声覆盖。';
+    } else if (this.language === 'en') {
+      this.dialectRecBtnEl.hidden = true;
+      this.langWordBtnEl.textContent = '读单词';
+      this.langSpeakBtnEl.textContent = '读例句';
+      this.langNoteEl.hidden = true;
     } else {
       this.dialectRecBtnEl.hidden = true;
-      this.langSpeakBtnEl.hidden = false;
-      this.langSpeakBtnEl.textContent = this.language === 'en' ? 'Listen (Ana)' : '听粤语';
+      this.langWordBtnEl.textContent = isOverview ? '读名称' : '读词名';
+      this.langSpeakBtnEl.textContent = '读例句';
       this.langNoteEl.hidden = true;
     }
   }

@@ -232,11 +232,30 @@ body.is-tv-mode input:focus-visible {
   flex-wrap: wrap;
 }
 
-.lang-word-row {
-  display: flex;
+.lang-word-trigger {
+  display: inline-flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 7px;
   flex-wrap: wrap;
+  padding: 4px 8px 4px 4px;
+  margin: -4px 0 -4px -4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out);
+}
+
+.lang-word-trigger:hover {
+  background-color: var(--accent-soft);
+  border-color: rgba(201, 106, 8, 0.25);
+}
+
+.lang-word-icon {
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0.85;
 }
 
 .lang-word {
@@ -254,7 +273,19 @@ body.is-tv-mode input:focus-visible {
 .lang-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
+}
+
+.speak-btn-word {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.speak-btn-word:hover {
+  background-color: var(--accent);
+  color: #ffffff;
 }
 
 .lang-note {
