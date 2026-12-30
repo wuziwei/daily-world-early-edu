@@ -15,8 +15,8 @@ export const DAILY_TOOLS_SCAN_PACK: readonly ScanItemBlueprint[] = [
     aliases: ['电子手表', '电子表', '手表', '数字手表', '运动手表', 'digital watch', 'wrist watch', 'watch'],
     model: {
       url: '/models/digital_wrist_watch/digital_wrist_watch_1k.gltf',
-      targetSize: 2.55,
-      defaultRotation: [0.82, 0.18, 0],
+      targetSize: 2.02,
+      defaultRotation: [0.52, 0.22, -0.62],
       splitAxis: 'none',
     },
     lookAndFeel: '轻便贴腕的经典液晶数字电子手表，表镜清澈透亮，按下侧面小键能看时分秒、秒表计时还能亮起小夜灯！',
