@@ -1780,6 +1780,9 @@ class EarlyEduApp {
     }
 
     this.renderGameRound();
+    if (round.solved) {
+      this.gameFeedbackCardEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
   }
 
   private renderGameRound(): void {

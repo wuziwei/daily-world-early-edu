@@ -1954,8 +1954,8 @@ body.is-game-mode .tv-dock {
   }
 
   body.is-game-mode .stage-column {
-    flex: 0 0 44dvh;
-    min-height: 230px;
+    flex: 0 0 38dvh;
+    min-height: 210px;
   }
 
   body.is-game-mode .sheet-backdrop,
@@ -1976,20 +1976,45 @@ body.is-game-mode .tv-dock {
   }
 
   body.is-game-mode .info-scroll-body {
-    padding: 12px 14px calc(18px + var(--safe-bottom));
+    padding: 10px 14px calc(16px + var(--safe-bottom));
   }
 
   body.is-game-mode .game-panel {
-    gap: 10px;
+    gap: 8px;
+  }
+
+  body.is-game-mode .game-stat-pill {
+    padding: 6px 6px;
+  }
+
+  body.is-game-mode .game-mode-btn {
+    min-height: 34px;
   }
 
   body.is-game-mode .game-prompt-card {
-    padding: 11px 13px;
+    padding: 9px 12px;
+  }
+
+  body.is-game-mode .game-prompt-title {
+    font-size: 1rem;
+    margin-bottom: 0;
+  }
+
+  body.is-game-mode .game-prompt-sub {
+    display: none;
+  }
+
+  body.is-game-mode .game-helper-row {
+    margin-top: 8px;
+  }
+
+  body.is-game-mode .game-options {
+    gap: 8px;
   }
 
   body.is-game-mode .game-opt-card {
-    min-height: 58px;
-    padding: 10px 12px;
+    min-height: 54px;
+    padding: 8px 11px;
   }
 
   body.is-game-mode .game-stage-hud {
