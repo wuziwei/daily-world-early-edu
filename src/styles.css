@@ -2090,12 +2090,105 @@ body.is-game-mode .tv-dock {
 }
 
 .game-mode-tabs {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .game-mode-btn {
-  padding: 0 4px;
-  font-size: 0.78rem;
+  padding: 0 2px;
+  font-size: 0.74rem;
+}
+
+/* 亲子 3D 大 PK 双人实时记分横幅 */
+.game-pk-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, #eff6ff 0%, #fff7ed 100%);
+  border: 1.5px solid rgba(59, 130, 246, 0.24);
+}
+
+.pk-scoreboard {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.pk-team {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background-color: rgba(255, 255, 255, 0.85);
+  border: 1.5px solid var(--border);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--text-secondary);
+  transition: transform 160ms var(--ease-out), border-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+}
+
+.pk-team strong {
+  font-size: 1.05rem;
+  color: var(--text-primary);
+}
+
+.pk-team-kid.is-turn {
+  border-color: #2563eb;
+  background-color: #dbeafe;
+  color: #1d4ed8;
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.2);
+  transform: scale(1.02);
+}
+
+.pk-team-kid.is-turn strong {
+  color: #1e40af;
+}
+
+.pk-team-parent.is-turn {
+  border-color: #d97706;
+  background-color: #fef3c7;
+  color: #b45309;
+  box-shadow: 0 3px 10px rgba(217, 119, 6, 0.2);
+  transform: scale(1.02);
+}
+
+.pk-team-parent.is-turn strong {
+  color: #92400e;
+}
+
+.pk-round-badge {
+  padding: 4px 9px;
+  border-radius: var(--radius-pill);
+  background-color: var(--text-primary);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pk-turn-banner {
+  margin: 0;
+  text-align: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+@media (max-width: 460px) {
+  .game-mode-btn {
+    font-size: 0.69rem;
+    padding: 0 1px;
+  }
+
+  .pk-team {
+    padding: 5px 7px;
+    font-size: 0.74rem;
+  }
 }
 
 .game-review-banner {

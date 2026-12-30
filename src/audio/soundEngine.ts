@@ -231,6 +231,363 @@ export class SoundAndSpeechEngine {
     });
   }
 
+  /** 亲子 PK 切换回合时的交替提示音（宝宝队明快高音，家长队沉稳中音） */
+  public playPkTurn(isKid: boolean): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const freqs = isKid ? [659.25, 880] : [440, 587.33];
+    freqs.forEach((freq, i) => {
+      const start = now + i * 0.075;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.12, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.18);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.2);
+    });
+  }
+
+  /** 亲子 PK 颁奖仪式的凯旋和弦号角 */
+  public playPkVictory(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const melody = [
+      { freq: 523.25, t: 0, dur: 0.16 },
+      { freq: 659.25, t: 0.11, dur: 0.16 },
+      { freq: 783.99, t: 0.22, dur: 0.18 },
+      { freq: 1046.5, t: 0.34, dur: 0.55 },
+      { freq: 783.99, t: 0.34, dur: 0.55 },
+      { freq: 659.25, t: 0.34, dur: 0.55 },
+    ];
+    melody.forEach(({ freq, t, dur }) => {
+      const start = now + t;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.11, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + dur + 0.02);
+    });
+  }
+
+  /**
+   * 物品专属 Web Audio 拟真物理微音效（零外部音频体量，轻点/互动时立刻触发）
+   * 返回 true 表示已触发专属音效，返回 false 则由调用方回退至通用敲击音
+   */
+  public playItemEffect(itemId: string): boolean {
+    const ctx = this.ensureContext();
+    if (!ctx) return false;
+    const now = ctx.currentTime;
+
+    switch (itemId) {
+      case 'rubber_duck': {
+        // 经典橡胶小黄鸭「啾-啾！」双滑音
+        [0, 0.13].forEach((offset) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(620, now + offset);
+          osc.frequency.exponentialRampToValueAtTime(1280, now + offset + 0.055);
+          osc.frequency.exponentialRampToValueAtTime(840, now + offset + 0.105);
+          gain.gain.setValueAtTime(0.18, now + offset);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.115);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(now + offset);
+          osc.stop(now + offset + 0.12);
+        });
+        return true;
+      }
+
+      case 'ukulele': {
+        // 尤克里里清亮 C 大调四弦快速扫弦（G4 - C4 - E4 - A4）
+        [392, 261.63, 329.63, 440].forEach((freq, idx) => {
+          const start = now + idx * 0.042;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, start);
+          gain.gain.setValueAtTime(0.14, start);
+          gain.gain.exponentialRampToValueAtTime(0.001, start + 0.42);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(start);
+          osc.stop(start + 0.44);
+        });
+        return true;
+      }
+
+      case 'cash_register': {
+        // 收银机清脆「叮当！」双金属铃声
+        [1760, 2637, 3520].forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + 0.03);
+          gain.gain.setValueAtTime(idx === 0 ? 0.16 : 0.08, now + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(now + 0.03);
+          osc.stop(now + 0.54);
+        });
+        return true;
+      }
+
+      case 'alarm_clock': {
+        // 双铃闹钟欢快「叮铃铃铃」快振
+        for (let i = 0; i < 6; i++) {
+          const start = now + i * 0.045;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(i % 2 === 0 ? 2280 : 2640, start);
+          gain.gain.setValueAtTime(0.12, start);
+          gain.gain.exponentialRampToValueAtTime(0.001, start + 0.042);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(start);
+          osc.stop(start + 0.046);
+        }
+        return true;
+      }
+
+      case 'pocket_watch': {
+        // 机械怀表清脆「滴-答」双拍
+        [
+          { offset: 0, freq: 1850 },
+          { offset: 0.14, freq: 1420 },
+        ].forEach(({ offset, freq }) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now + offset);
+          gain.gain.setValueAtTime(0.15, now + offset);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.032);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(now + offset);
+          osc.stop(now + offset + 0.036);
+        });
+        return true;
+      }
+
+      case 'digital_watch': {
+        // 复古电子手表经典「嘀嘀！」双短正点提示音
+        [0, 0.1].forEach((offset) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(2048, now + offset);
+          gain.gain.setValueAtTime(0.065, now + offset);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.062);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(now + offset);
+          osc.stop(now + offset + 0.066);
+        });
+        return true;
+      }
+
+      case 'tire_pump':
+      case 'ceiling_fan': {
+        // 打气筒压缩气流 / 吊扇轻柔切风呼啸声
+        if (!this.noiseBuffer) return false;
+        const noise = ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(itemId === 'tire_pump' ? 1200 : 480, now);
+        filter.frequency.exponentialRampToValueAtTime(itemId === 'tire_pump' ? 3400 : 960, now + 0.24);
+        filter.Q.setValueAtTime(itemId === 'tire_pump' ? 2.1 : 1.1, now);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.2, now + 0.045);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        noise.connect(filter).connect(gain).connect(ctx.destination);
+        noise.start(now);
+        noise.stop(now + 0.3);
+        return true;
+      }
+
+      case 'wooden_hammer':
+      case 'cutting_board':
+      case 'chess': {
+        // 温润硬木「笃-笃」敲击 / 国际象棋落子声
+        const hits = itemId === 'chess' ? [0] : [0, 0.13];
+        hits.forEach((offset, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          const base = itemId === 'chess' ? 680 : idx === 0 ? 340 : 390;
+          osc.frequency.setValueAtTime(base, now + offset);
+          osc.frequency.exponentialRampToValueAtTime(base * 0.45, now + offset + 0.07);
+          gain.gain.setValueAtTime(0.22, now + offset);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.085);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(now + offset);
+          osc.stop(now + offset + 0.09);
+        });
+        return true;
+      }
+
+      case 'frying_pan':
+      case 'cooking_pot':
+      case 'kettle': {
+        // 轻敲金属平底锅 / 珐琅炖锅 / 烧水壶的清越共鸣音
+        const base = itemId === 'frying_pan' ? 420 : itemId === 'kettle' ? 580 : 510;
+        [base, base * 1.62, base * 2.38].forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(idx === 0 ? 0.14 : 0.06, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.38);
+        });
+        return true;
+      }
+
+      case 'ceramic_vase':
+      case 'tea_set': {
+        // 陶瓷花瓶 / 中式茶具温润清脆的「叮~」轻敲声
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(1480, now);
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.36);
+        return true;
+      }
+
+      case 'metal_detector': {
+        // 金属探测器发现宝藏的三连渐高声呐「嘀-嘀-嘀！」
+        [880, 1046.5, 1318.5].forEach((freq, idx) => {
+          const start = now + idx * 0.085;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, start);
+          gain.gain.setValueAtTime(0.13, start);
+          gain.gain.exponentialRampToValueAtTime(0.001, start + 0.072);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(start);
+          osc.stop(start + 0.078);
+        });
+        return true;
+      }
+
+      case 'boombox': {
+        // 双卡录音机轻快复古合成器 3 音节小旋律
+        [523.25, 659.25, 783.99].forEach((freq, idx) => {
+          const start = now + idx * 0.09;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sawtooth';
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(1800, start);
+          osc.frequency.setValueAtTime(freq, start);
+          gain.gain.setValueAtTime(0.085, start);
+          gain.gain.exponentialRampToValueAtTime(0.001, start + 0.16);
+          osc.connect(filter).connect(gain).connect(ctx.destination);
+          osc.start(start);
+          osc.stop(start + 0.18);
+        });
+        return true;
+      }
+
+      case 'megaphone': {
+        // 大喇叭趣味号角「嘟-嘟！」
+        [440, 554.37].forEach((freq, idx) => {
+          const start = now + idx * 0.11;
+          const osc = ctx.createOscillator();
+          const filter = ctx.createBiquadFilter();
+          const gain = ctx.createGain();
+          osc.type = 'sawtooth';
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(1100, start);
+          osc.frequency.setValueAtTime(freq, start);
+          gain.gain.setValueAtTime(0.11, start);
+          gain.gain.exponentialRampToValueAtTime(0.001, start + 0.12);
+          osc.connect(filter).connect(gain).connect(ctx.destination);
+          osc.start(start);
+          osc.stop(start + 0.13);
+        });
+        return true;
+      }
+
+      case 'camera':
+      case 'film_projector':
+      case 'stapler': {
+        // 机械快门「咔嚓」/ 订书机清脆「咔哒」声
+        if (!this.noiseBuffer) return false;
+        [0, 0.055].forEach((offset, idx) => {
+          const noise = ctx.createBufferSource();
+          noise.buffer = this.noiseBuffer!;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(idx === 0 ? 3400 : 2200, now + offset);
+          filter.Q.setValueAtTime(3.2, now + offset);
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.24, now + offset);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.032);
+          noise.connect(filter).connect(gain).connect(ctx.destination);
+          noise.start(now + offset);
+          noise.stop(now + offset + 0.038);
+        });
+        return true;
+      }
+
+      case 'hand_drill': {
+        // 手摇钻齿轮快速旋转「吱-吱-吱」三连微响
+        for (let i = 0; i < 4; i++) {
+          const start = now + i * 0.045;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(320 + i * 65, start);
+          osc.frequency.exponentialRampToValueAtTime(520 + i * 80, start + 0.035);
+          gain.gain.setValueAtTime(0.11, start);
+          gain.gain.exponentialRampToValueAtTime(0.001, start + 0.04);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(start);
+          osc.stop(start + 0.042);
+        }
+        return true;
+      }
+
+      case 'football':
+      case 'baseball':
+      case 'rugby_ball': {
+        // 充气球体「砰-嘭」弹性拍球双响
+        [0, 0.16].forEach((offset, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(idx === 0 ? 175 : 195, now + offset);
+          osc.frequency.exponentialRampToValueAtTime(68, now + offset + 0.11);
+          gain.gain.setValueAtTime(idx === 0 ? 0.24 : 0.15, now + offset);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.13);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(now + offset);
+          osc.stop(now + offset + 0.14);
+        });
+        return true;
+      }
+
+      default:
+        return false;
+    }
+  }
+
   /** 优先通过已解锁的 Web Audio API 播放高清卡通神经网络 MP3（或家长录制的本地潮汕方言原声），失败时优雅降级 */
   public speak(text: string, ageGroup: AgeGroup, clipKey?: string, langCode = 'zh-CN'): void {
     if (this.muted || !this.voiceEnabled) return;

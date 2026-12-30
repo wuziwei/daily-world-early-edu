@@ -6,6 +6,8 @@ import { ART_PLAY_SCAN_PACK } from './packs/artPlayPack.ts';
 import { HOME_TECH_SCAN_PACK } from './packs/homeTechPack.ts';
 import { ADVENTURE_LIFE_SCAN_PACK } from './packs/adventureLifePack.ts';
 import { TECH_CRAFT_SCAN_PACK } from './packs/techCraftPack.ts';
+import { KITCHEN_GARDEN_SCAN_PACK } from './packs/kitchenGardenPack.ts';
+import { DAILY_TOOLS_SCAN_PACK } from './packs/dailyToolsPack.ts';
 import {
   buildItemDefinition,
   buildMultilingualLexicon,
@@ -33,6 +35,8 @@ export const ALL_SCAN_BLUEPRINTS: readonly ScanItemBlueprint[] = [
   ...HOME_TECH_SCAN_PACK,
   ...ADVENTURE_LIFE_SCAN_PACK,
   ...TECH_CRAFT_SCAN_PACK,
+  ...KITCHEN_GARDEN_SCAN_PACK,
+  ...DAILY_TOOLS_SCAN_PACK,
 ];
 
 /** 红富士苹果沿用独立精品科普定义，在此统一登记其 CC0 实拍扫描 3D 场景配置 */

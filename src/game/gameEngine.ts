@@ -7,8 +7,11 @@ import {
 } from '../data/itemsCatalog';
 import { LanguageId, MULTILINGUAL_LEXICON, ZH_ITEM_INTROS } from '../data/languages';
 
-export type GameModeId = 'silhouette' | 'listen' | 'sort' | 'rush';
-export type CoreRoundMode = Exclude<GameModeId, 'rush'>;
+export type GameModeId = 'silhouette' | 'listen' | 'sort' | 'rush' | 'pk';
+export type CoreRoundMode = Exclude<GameModeId, 'rush' | 'pk'>;
+export type PkPlayerRole = 'kid' | 'parent';
+
+export const PK_TOTAL_ROUNDS = 6;
 
 export interface GameModeMeta {
   id: GameModeId;
@@ -47,6 +50,13 @@ export const GAME_MODES: GameModeMeta[] = [
     icon: '⏱️',
     desc: '60 秒混合挑战剪影、听音与分类，冲刺日常万物超级博士勋章！',
   },
+  {
+    id: 'pk',
+    label: '亲子 3D 大 PK',
+    shortLabel: '亲子 PK',
+    icon: '⚔️',
+    desc: '宝宝与家长轮流挑战 6 轮混合 3D 题目（家长自动高难让分），看看谁是万物小博士！',
+  },
 ];
 
 export type RealCategoryId = Exclude<ItemCategoryId, 'all'>;
@@ -78,9 +88,10 @@ export interface GameOption {
 
 export interface GameRound {
   roundId: number;
-  /** 实际题型（60 秒闯关模式下会轮流生成 silhouette / listen / sort） */
+  /** 实际题型（60 秒闯关与亲子 PK 模式下会轮流生成 silhouette / listen / sort） */
   mode: CoreRoundMode;
   isRushRound: boolean;
+  isPkRound: boolean;
   ageGroup: AgeGroup;
   language: LanguageId;
   targetItem: DailyItemDefinition;
@@ -92,6 +103,8 @@ export interface GameRound {
   successNote: string;
   options: GameOption[];
   solved: boolean;
+  /** 亲子 PK 单次抢答制下，答错即结束本轮并揭晓谜底 */
+  failed: boolean;
   hintUsed: boolean;
   wrongOptionIds: Set<string>;
 }
@@ -237,6 +250,12 @@ export class ProgressStore {
     return true;
   }
 
+  public addBonusStars(delta: number): void {
+    if (delta <= 0) return;
+    this.stars += Math.floor(delta);
+    this.save();
+  }
+
   public getSnapshot(): ProgressSnapshot {
     return {
       exploredCount: this.exploredIds.size,
@@ -276,6 +295,38 @@ export function getRushMedal(score: number): { icon: string; title: string; tip:
     icon: '🌱',
     title: '小小启蒙探险员',
     tip: '不着急！先去探索图鉴看看各种好玩的 3D 实物，再回来挑战吧！',
+  };
+}
+
+/** 根据亲子 PK 6 轮比分生成温馨有爱的颁奖结果与鼓励星星 */
+export function getPkOutcome(
+  kidScore: number,
+  parentScore: number
+): { icon: string; title: string; scoreLine: string; tip: string; bonusStars: number } {
+  if (kidScore > parentScore) {
+    return {
+      icon: '👑',
+      title: '宝宝队大获全胜！',
+      scoreLine: `最终比分：👦 宝宝 ${kidScore} : ${parentScore} 家长 👨‍👩‍👧（额外奖励 +3 颗星星！）`,
+      tip: '太厉害啦！宝宝的 3D 观察力与四语反应力已经超过爸爸妈妈，不愧是家里的小小万物博士！',
+      bonusStars: 3,
+    };
+  }
+  if (kidScore === parentScore) {
+    return {
+      icon: '🤝',
+      title: '亲子默契平手！',
+      scoreLine: `最终比分：👦 宝宝 ${kidScore} : ${parentScore} 家长 👨‍👩‍👧（额外奖励 +2 颗星星！）`,
+      tip: '难分伯仲、心有灵犀！你们是最棒的亲子探索拍档，再来一局决出冠军吧！',
+      bonusStars: 2,
+    };
+  }
+  return {
+    icon: '🌟',
+    title: '家长险胜，宝宝也很棒！',
+    scoreLine: `最终比分：👦 宝宝 ${kidScore} : ${parentScore} 家长 👨‍👩‍👧（送给宝宝 +1 颗勇气星！）`,
+    tip: '刚才的 3D 题目已经悄悄解锁到图鉴里啦！熟悉之后再来挑战一次，一定能反超爸爸妈妈！',
+    bonusStars: 1,
   };
 }
 
@@ -326,7 +377,7 @@ function pickDistractorItems(
 }
 
 let roundSeq = 1;
-const RUSH_SUBMODES: CoreRoundMode[] = ['silhouette', 'listen', 'sort'];
+const MIXED_SUBMODES: CoreRoundMode[] = ['silhouette', 'listen', 'sort'];
 
 /** 生成一轮适配当前游戏模式、年龄段（2-10 岁）与语言（普/英/粤/潮）的互动题目，可选优先抽考错词列表 */
 export function createGameRound(
@@ -337,9 +388,11 @@ export function createGameRound(
   preferItemIds?: string[]
 ): GameRound {
   const isRushRound = requestedMode === 'rush';
-  const mode: CoreRoundMode = isRushRound
-    ? RUSH_SUBMODES[(roundSeq - 1) % RUSH_SUBMODES.length]
-    : requestedMode;
+  const isPkRound = requestedMode === 'pk';
+  const mode: CoreRoundMode =
+    isRushRound || isPkRound
+      ? MIXED_SUBMODES[(roundSeq - 1) % MIXED_SUBMODES.length]
+      : requestedMode;
 
   const recentSet = new Set(recentItemIds.slice(-14));
   let candidates: DailyItemDefinition[] = [];
@@ -390,6 +443,7 @@ export function createGameRound(
       roundId: roundSeq++,
       mode,
       isRushRound,
+      isPkRound,
       ageGroup,
       language,
       targetItem,
@@ -404,6 +458,7 @@ export function createGameRound(
       successNote: `答对啦！这就是 ${targetDisplay}！`,
       options,
       solved: false,
+      failed: false,
       hintUsed: false,
       wrongOptionIds: new Set<string>(),
     };
@@ -452,6 +507,7 @@ export function createGameRound(
       roundId: roundSeq++,
       mode,
       isRushRound,
+      isPkRound,
       ageGroup,
       language,
       targetItem,
@@ -465,6 +521,7 @@ export function createGameRound(
       successNote: `太棒了！${langName}读作 ${langTarget ? `${langTarget.word}（${langTarget.phonetic}）` : `${zhTarget.word}（${zhTarget.phonetic}）`}，就是「${zhTarget.word}」！`,
       options,
       solved: false,
+      failed: false,
       hintUsed: false,
       wrongOptionIds: new Set<string>(),
     };
@@ -486,6 +543,7 @@ export function createGameRound(
     roundId: roundSeq++,
     mode,
     isRushRound,
+    isPkRound,
     ageGroup,
     language,
     targetItem,
@@ -499,6 +557,7 @@ export function createGameRound(
     successNote: `分类小能手！「${zhTarget.word}」正好属于「${CATEGORY_META[correctCat.id].icon} ${correctCat.label}」！`,
     options,
     solved: false,
+    failed: false,
     hintUsed: false,
     wrongOptionIds: new Set<string>(),
   };

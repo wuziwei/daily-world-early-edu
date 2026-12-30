@@ -55,11 +55,11 @@
             🎮 互动游戏
           </button>
 
-          <button type="button" id="btn-album" class="progress-badge" title="查看我的 70 种万物探索图鉴与错词巩固本">
+          <button type="button" id="btn-album" class="progress-badge" title="查看我的 90 种万物探索图鉴与错词巩固本">
             <span aria-hidden="true">⭐</span>
             <strong id="badge-stars">0</strong>
             <span class="progress-sep desktop-only" aria-hidden="true">·</span>
-            <span id="badge-explored" class="desktop-only">1/70</span>
+            <span id="badge-explored" class="desktop-only">1/90</span>
           </button>
 
           <div class="segmented" role="radiogroup" aria-label="选择儿童年龄段">
@@ -302,7 +302,7 @@
                 <button type="button" id="btn-game-open-album" class="game-stat-pill game-stat-pill-btn" title="打开探索图鉴与错词本">
                   <span aria-hidden="true">🌍</span>
                   <span>图鉴</span>
-                  <strong id="game-stat-explored">1/70</strong>
+                  <strong id="game-stat-explored">1/90</strong>
                 </button>
               </div>
 
@@ -319,6 +319,25 @@
                 <button type="button" class="game-mode-btn" data-game-mode="rush" aria-pressed="false">
                   ⏱️ 60秒
                 </button>
+                <button type="button" class="game-mode-btn" data-game-mode="pk" aria-pressed="false">
+                  ⚔️ PK
+                </button>
+              </div>
+
+              <!-- 亲子 3D 大 PK 双人实时记分横幅（宝宝队 vs 家长队） -->
+              <div id="game-pk-bar" class="game-pk-bar" hidden>
+                <div class="pk-scoreboard">
+                  <div id="pk-team-kid" class="pk-team pk-team-kid is-turn">
+                    <span>👦 宝宝</span>
+                    <strong id="pk-kid-score">0</strong>
+                  </div>
+                  <span id="pk-round-badge" class="pk-round-badge">第 1/6 轮</span>
+                  <div id="pk-team-parent" class="pk-team pk-team-parent">
+                    <strong id="pk-parent-score">0</strong>
+                    <span>家长 👨‍👩‍👧</span>
+                  </div>
+                </div>
+                <p id="pk-turn-banner" class="pk-turn-banner">👦 轮到宝宝出招啦！</p>
               </div>
 
               <div id="game-review-banner" class="game-review-banner" hidden>
@@ -335,7 +354,7 @@
                 </div>
               </div>
 
-              <!-- 60 秒大闯关结算勋章卡片 -->
+              <!-- 60 秒大闯关 / 亲子 PK 结算勋章卡片 -->
               <div id="game-rush-summary" class="game-rush-summary" hidden>
                 <div id="rush-medal-icon" class="rush-medal-icon" aria-hidden="true">🏆</div>
                 <h2 id="rush-medal-title" class="rush-medal-title">闪电探索小达人</h2>
@@ -378,7 +397,7 @@
           <div class="album-header">
             <div>
               <h2 id="album-modal-title" class="album-title">⭐ 我的日常万物探索图鉴</h2>
-              <p id="album-subtitle" class="album-sub">点亮全部 70 种 3D 日常万物，收集星星与成长勋章！</p>
+              <p id="album-subtitle" class="album-sub">点亮全部 90 种 3D 日常万物，收集星星与成长勋章！</p>
             </div>
             <button type="button" id="btn-close-album" class="text-action" aria-label="关闭探索图鉴">关闭</button>
           </div>
@@ -389,7 +408,7 @@
                 <span>⭐ 累计星星</span>
               </div>
               <div class="album-metric-card">
-                <strong id="album-stat-explored">1/70</strong>
+                <strong id="album-stat-explored">1/90</strong>
                 <span>🌍 已点亮图鉴</span>
               </div>
               <div class="album-metric-card">

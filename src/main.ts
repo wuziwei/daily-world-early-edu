@@ -18,7 +18,10 @@ import {
   GAME_MODES,
   GameModeId,
   GameRound,
+  getPkOutcome,
   getRushMedal,
+  PK_TOTAL_ROUNDS,
+  PkPlayerRole,
   ProgressStore,
   RealCategoryId,
 } from './game/gameEngine';
@@ -95,6 +98,11 @@ class EarlyEduApp {
   private rushTimerId: number | null = null;
   private rushAutoNextId: number | null = null;
 
+  private pkTurnIndex = 0;
+  private pkKidScore = 0;
+  private pkParentScore = 0;
+  private pkFinished = false;
+
   private viewState: UnifiedViewState = {
     stageIndex: 0,
     selectedPart: ITEM_OVERVIEW_ID,
@@ -147,6 +155,13 @@ class EarlyEduApp {
   private gameStatStarsEl = byId<HTMLElement>('game-stat-stars');
   private gameStatStreakEl = byId<HTMLElement>('game-stat-streak');
   private gameStatExploredEl = byId<HTMLElement>('game-stat-explored');
+  private gamePkBarEl = byId<HTMLDivElement>('game-pk-bar');
+  private pkTeamKidEl = byId<HTMLDivElement>('pk-team-kid');
+  private pkTeamParentEl = byId<HTMLDivElement>('pk-team-parent');
+  private pkKidScoreEl = byId<HTMLElement>('pk-kid-score');
+  private pkParentScoreEl = byId<HTMLElement>('pk-parent-score');
+  private pkRoundBadgeEl = byId<HTMLSpanElement>('pk-round-badge');
+  private pkTurnBannerEl = byId<HTMLParagraphElement>('pk-turn-banner');
   private gameReviewBannerEl = byId<HTMLDivElement>('game-review-banner');
   private gameReviewTextEl = byId<HTMLSpanElement>('game-review-text');
   private gameRushSummaryEl = byId<HTMLDivElement>('game-rush-summary');
@@ -154,6 +169,7 @@ class EarlyEduApp {
   private rushMedalTitleEl = byId<HTMLHeadingElement>('rush-medal-title');
   private rushScoreLineEl = byId<HTMLParagraphElement>('rush-score-line');
   private rushMedalTipEl = byId<HTMLParagraphElement>('rush-medal-tip');
+  private rushRestartBtnEl = byId<HTMLButtonElement>('btn-rush-restart');
   private gamePromptCardEl = byId<HTMLDivElement>('game-prompt-card');
   private gamePromptTitleEl = byId<HTMLHeadingElement>('game-prompt-title');
   private gamePromptSubEl = byId<HTMLParagraphElement>('game-prompt-sub');
@@ -164,6 +180,7 @@ class EarlyEduApp {
   private gameFeedbackCardEl = byId<HTMLDivElement>('game-feedback-card');
   private gameFeedbackTextEl = byId<HTMLParagraphElement>('game-feedback-text');
   private gameNextActionsEl = byId<HTMLDivElement>('game-next-actions');
+  private gameNextBtnEl = byId<HTMLButtonElement>('btn-game-next');
 
   private albumModalEl = byId<HTMLDivElement>('album-modal');
   private albumStatStarsEl = byId<HTMLElement>('album-stat-stars');
@@ -588,8 +605,11 @@ class EarlyEduApp {
         this.renderState();
       },
       onActionSound: (kind, ratio = 0.5) => {
-        if (kind === 'tap') this.audio.playTap(1);
-        else if (kind === 'crack') this.audio.playCrack();
+        if (kind === 'tap') {
+          if (!this.audio.playItemEffect(itemId)) {
+            this.audio.playTap(1);
+          }
+        } else if (kind === 'crack') this.audio.playCrack();
         else if (kind === 'peel') this.audio.playPeel(ratio);
         else if (kind === 'membrane') this.audio.playMembrane();
         else if (kind === 'split') this.audio.playSplit();
@@ -1198,7 +1218,9 @@ class EarlyEduApp {
           if (tag !== 'BUTTON') {
             e.preventDefault();
             if (this.gameActive) {
-              if (!this.rushFinished && this.currentRound?.solved) this.startNextGameRound();
+              if (!this.rushFinished && !this.pkFinished && (this.currentRound?.solved || this.currentRound?.failed)) {
+                this.advanceAfterRound();
+              }
             } else {
               this.performActivePrimaryAction();
             }
@@ -1285,6 +1307,7 @@ class EarlyEduApp {
     this.renderState();
     if (this.gameActive) {
       if (this.gameMode === 'rush') this.startRushSession();
+      else if (this.gameMode === 'pk') this.startPkSession();
       else this.startNextGameRound();
     }
   }
@@ -1301,12 +1324,12 @@ class EarlyEduApp {
     this.renderState();
 
     if (this.gameActive) {
-      if (this.rushFinished) return;
-      if (this.currentRound?.solved) {
-        // 已答对揭晓后切换语言：直接朗读新语言的纯单词，方便亲子四语对比
+      if (this.rushFinished || this.pkFinished) return;
+      if (this.currentRound?.solved || this.currentRound?.failed) {
+        // 已答完揭晓后切换语言：直接朗读新语言的纯单词，方便亲子四语对比
         this.speakItemWord();
       } else {
-        // 未答对前切换语言：立即刷新本轮语言题目（防止剪影模式提前播报答案剧透）
+        // 未作答前切换语言：立即刷新本轮语言题目（防止剪影模式提前播报答案剧透）
         this.startNextGameRound();
       }
       return;
@@ -1626,7 +1649,7 @@ class EarlyEduApp {
   }
 
   // =========================================================================
-  // 3D 互动学习游戏引擎（影子 / 听音 / 分类 / 60秒大闯关）与我的探索图鉴
+  // 3D 互动学习游戏引擎（影子 / 听音 / 分类 / 60秒大闯关 / 亲子 PK）与我的探索图鉴
   // =========================================================================
   private bindGameEvents(): void {
     this.gameToggleBtnEl.addEventListener('click', () => {
@@ -1643,7 +1666,7 @@ class EarlyEduApp {
       this.exitGameMode();
     });
 
-    // 顶栏星星图鉴按钮 + 游戏面板图鉴按钮 + 闯关结算图鉴按钮
+    // 顶栏星星图鉴按钮 + 游戏面板图鉴按钮 + 闯关/PK 结算图鉴按钮
     byId<HTMLButtonElement>('btn-album').addEventListener('click', () => {
       this.audio.playSelect();
       this.openAlbumModal();
@@ -1694,10 +1717,15 @@ class EarlyEduApp {
         if (nextMode === 'rush') {
           this.reviewMistakesOnly = false;
           this.startRushSession();
+        } else if (nextMode === 'pk') {
+          this.reviewMistakesOnly = false;
+          this.startPkSession();
         } else {
           this.stopRushTimers();
           this.rushFinished = false;
+          this.pkFinished = false;
           this.gameTimerPillEl.hidden = true;
+          this.gamePkBarEl.hidden = true;
           this.gameRushSummaryEl.hidden = true;
           this.gamePromptCardEl.hidden = false;
           this.gameOptionsEl.hidden = false;
@@ -1706,9 +1734,10 @@ class EarlyEduApp {
       });
     });
 
-    byId<HTMLButtonElement>('btn-rush-restart').addEventListener('click', () => {
+    this.rushRestartBtnEl.addEventListener('click', () => {
       this.audio.playSelect();
-      this.startRushSession();
+      if (this.gameMode === 'pk') this.startPkSession();
+      else this.startRushSession();
     });
 
     this.gameReplayBtnEl.addEventListener('click', () => {
@@ -1724,9 +1753,9 @@ class EarlyEduApp {
       this.audio.playSelect();
     });
 
-    byId<HTMLButtonElement>('btn-game-next').addEventListener('click', () => {
+    this.gameNextBtnEl.addEventListener('click', () => {
       this.audio.playSelect();
-      this.startNextGameRound();
+      this.advanceAfterRound();
     });
 
     byId<HTMLButtonElement>('btn-game-explore-item').addEventListener('click', () => {
@@ -1734,6 +1763,97 @@ class EarlyEduApp {
       this.audio.playSelect();
       this.exitGameMode(targetId);
     });
+  }
+
+  private getCurrentPkPlayer(): PkPlayerRole {
+    return this.pkTurnIndex % 2 === 0 ? 'kid' : 'parent';
+  }
+
+  private updatePkUI(): void {
+    if (!this.gameActive || this.gameMode !== 'pk') {
+      this.gamePkBarEl.hidden = true;
+      return;
+    }
+    this.gamePkBarEl.hidden = false;
+    this.pkKidScoreEl.textContent = String(this.pkKidScore);
+    this.pkParentScoreEl.textContent = String(this.pkParentScore);
+
+    if (this.pkFinished) {
+      this.pkRoundBadgeEl.textContent = '对决结束';
+      this.pkTeamKidEl.classList.toggle('is-turn', this.pkKidScore >= this.pkParentScore);
+      this.pkTeamParentEl.classList.toggle('is-turn', this.pkParentScore >= this.pkKidScore);
+      this.pkTurnBannerEl.textContent = `🏁 6 轮亲子大对决完成 · 最终比分 ${this.pkKidScore} : ${this.pkParentScore}`;
+      return;
+    }
+
+    const isKid = this.getCurrentPkPlayer() === 'kid';
+    this.pkRoundBadgeEl.textContent = `第 ${this.pkTurnIndex + 1}/${PK_TOTAL_ROUNDS} 轮`;
+    this.pkTeamKidEl.classList.toggle('is-turn', isKid);
+    this.pkTeamParentEl.classList.toggle('is-turn', !isKid);
+    this.pkTurnBannerEl.textContent = isKid
+      ? '👦 轮到宝宝出招！（当前年龄难度 · 1 次机会）'
+      : '👨‍👩‍👧 轮到家长接招！（8–10岁高难让分 · 1 次机会）';
+  }
+
+  private startPkSession(): void {
+    this.stopRushTimers();
+    this.rushFinished = false;
+    this.pkTurnIndex = 0;
+    this.pkKidScore = 0;
+    this.pkParentScore = 0;
+    this.pkFinished = false;
+    this.gameStreak = 0;
+
+    this.gameTimerPillEl.hidden = true;
+    this.gameRushSummaryEl.hidden = true;
+    this.gamePromptCardEl.hidden = false;
+    this.gameOptionsEl.hidden = false;
+    this.updatePkUI();
+    this.audio.playPkTurn(true);
+    this.startNextGameRound();
+  }
+
+  private finishPkSession(): void {
+    this.stopRushTimers();
+    this.pkFinished = true;
+    this.setActiveSilhouette(false);
+    this.runtime?.setAutoSpin(true, 1.0);
+
+    const outcome = getPkOutcome(this.pkKidScore, this.pkParentScore);
+    this.progressStore.addBonusStars(outcome.bonusStars);
+
+    this.gameStagePillEl.textContent = `⚔️ 亲子 PK 颁奖 · 宝宝 ${this.pkKidScore} : ${this.pkParentScore} 家长`;
+    this.updatePkUI();
+
+    this.gamePromptCardEl.hidden = true;
+    this.gameOptionsEl.hidden = true;
+    this.gameFeedbackCardEl.hidden = true;
+    this.gameRushSummaryEl.hidden = false;
+
+    this.rushMedalIconEl.textContent = outcome.icon;
+    this.rushMedalTitleEl.textContent = outcome.title;
+    this.rushScoreLineEl.textContent = outcome.scoreLine;
+    this.rushMedalTipEl.textContent = outcome.tip;
+    this.rushRestartBtnEl.textContent = '再来一局亲子 PK';
+
+    this.burstConfetti();
+    this.audio.playPkVictory();
+    this.renderProgressBadges();
+  }
+
+  private advanceAfterRound(): void {
+    if (this.gameMode === 'pk') {
+      this.pkTurnIndex += 1;
+      if (this.pkTurnIndex >= PK_TOTAL_ROUNDS) {
+        this.finishPkSession();
+        return;
+      }
+      this.audio.playPkTurn(this.getCurrentPkPlayer() === 'kid');
+      this.updatePkUI();
+      this.startNextGameRound();
+      return;
+    }
+    this.startNextGameRound();
   }
 
   private renderProgressBadges(): void {
@@ -1780,8 +1900,10 @@ class EarlyEduApp {
     this.rushSecondsLeft = 60;
     this.rushScore = 0;
     this.rushFinished = false;
+    this.pkFinished = false;
     this.gameStreak = 0;
 
+    this.gamePkBarEl.hidden = true;
     this.gameRushSummaryEl.hidden = true;
     this.gamePromptCardEl.hidden = false;
     this.gameOptionsEl.hidden = false;
@@ -1825,6 +1947,7 @@ class EarlyEduApp {
       ? `🎉 新纪录！60 秒共答对 ${this.rushScore} 题 · 历史最高 ${snap.bestRushScore} 题`
       : `60 秒共答对 ${this.rushScore} 题 · 历史最高 ${snap.bestRushScore} 题`;
     this.rushMedalTipEl.textContent = medal.tip;
+    this.rushRestartBtnEl.textContent = '再来一局 60 秒';
 
     this.burstConfetti();
     this.audio.playCelebrate();
@@ -1864,10 +1987,14 @@ class EarlyEduApp {
 
     if (this.gameMode === 'rush') {
       this.startRushSession();
+    } else if (this.gameMode === 'pk') {
+      this.startPkSession();
     } else {
       this.stopRushTimers();
       this.rushFinished = false;
+      this.pkFinished = false;
       this.gameTimerPillEl.hidden = true;
+      this.gamePkBarEl.hidden = true;
       this.gameRushSummaryEl.hidden = true;
       this.gamePromptCardEl.hidden = false;
       this.gameOptionsEl.hidden = false;
@@ -1880,6 +2007,7 @@ class EarlyEduApp {
     this.audio.stopSpeech();
     this.gameActive = false;
     this.rushFinished = false;
+    this.pkFinished = false;
     this.reviewMistakesOnly = false;
     this.currentRound = null;
     this.clearAllSilhouettes();
@@ -1893,6 +2021,7 @@ class EarlyEduApp {
     this.gamePanelEl.hidden = true;
     this.gameStageHudEl.hidden = true;
     this.gameTimerPillEl.hidden = true;
+    this.gamePkBarEl.hidden = true;
     this.gameRushSummaryEl.hidden = true;
     this.gameToggleBtnEl.classList.remove('is-active');
     this.gameToggleBtnEl.setAttribute('aria-pressed', 'false');
@@ -1915,9 +2044,13 @@ class EarlyEduApp {
       this.reviewMistakesOnly = false;
     }
 
+    // 亲子 PK 公平让分机制：宝宝用当前年龄段，家长自动升至 8-10 岁最高难度
+    const effectiveAge: AgeGroup =
+      this.gameMode === 'pk' && this.getCurrentPkPlayer() === 'parent' ? 'scientist' : this.ageGroup;
+
     const round = createGameRound(
       this.gameMode,
-      this.ageGroup,
+      effectiveAge,
       this.language,
       this.recentGameItems,
       this.reviewMistakesOnly ? missedPool : undefined
@@ -1936,13 +2069,14 @@ class EarlyEduApp {
       this.runtime.setAutoSpin(true, 1.9);
     }
 
+    this.updatePkUI();
     this.renderGameRound();
     this.renderProgressBadges();
 
     if (round.autoSpeakWord) {
       const roundId = round.roundId;
       window.setTimeout(() => {
-        if (this.gameActive && !this.rushFinished && this.currentRound?.roundId === roundId) {
+        if (this.gameActive && !this.rushFinished && !this.pkFinished && this.currentRound?.roundId === roundId) {
           this.speakItemWord();
         }
       }, 200);
@@ -1951,20 +2085,36 @@ class EarlyEduApp {
 
   private handleGameAnswer(optionId: string): void {
     const round = this.currentRound;
-    if (!round || round.solved || this.rushFinished) return;
+    if (!round || round.solved || round.failed || this.rushFinished || this.pkFinished) return;
     const opt = round.options.find((o) => o.id === optionId);
     if (!opt) return;
 
+    const isPk = this.gameMode === 'pk';
+    const isKidTurn = !isPk || this.getCurrentPkPlayer() === 'kid';
+
     if (opt.isCorrect) {
       round.solved = true;
-      this.gameStreak += 1;
-      if (this.gameMode === 'rush') {
-        this.rushScore += 1;
-        this.updateRushTimerUI();
-      }
       this.progressStore.markExplored(round.targetItem.id);
-      this.progressStore.clearMistake(round.targetItem.id);
-      this.progressStore.recordGameWin(this.gameStreak);
+
+      if (isPk) {
+        if (isKidTurn) {
+          this.pkKidScore += 1;
+          this.gameStreak += 1;
+          this.progressStore.clearMistake(round.targetItem.id);
+          this.progressStore.recordGameWin(this.gameStreak);
+        } else {
+          this.pkParentScore += 1;
+        }
+        this.updatePkUI();
+      } else {
+        this.gameStreak += 1;
+        if (this.gameMode === 'rush') {
+          this.rushScore += 1;
+          this.updateRushTimerUI();
+        }
+        this.progressStore.clearMistake(round.targetItem.id);
+        this.progressStore.recordGameWin(this.gameStreak);
+      }
       this.renderProgressBadges();
 
       // 揭晓 3D 实物原色 + 彩带庆祝 + 播报纯净单词强化记忆
@@ -1974,7 +2124,7 @@ class EarlyEduApp {
       this.audio.playCelebrate();
       const roundId = round.roundId;
       window.setTimeout(() => {
-        if (this.gameActive && !this.rushFinished && this.currentRound?.roundId === roundId) {
+        if (this.gameActive && !this.rushFinished && !this.pkFinished && this.currentRound?.roundId === roundId) {
           this.speakItemWord();
         }
       }, 220);
@@ -1989,14 +2139,29 @@ class EarlyEduApp {
       }
     } else {
       round.wrongOptionIds.add(optionId);
-      this.gameStreak = 0;
-      this.progressStore.recordMistake(round.targetItem.id);
+      if (isKidTurn) {
+        this.gameStreak = 0;
+        this.progressStore.recordMistake(round.targetItem.id);
+      }
+      if (isPk) {
+        // 亲子 PK 采用公平单次作答制：答错即揭晓谜底并进入下一位选手回合
+        round.failed = true;
+        this.progressStore.markExplored(round.targetItem.id);
+        this.setActiveSilhouette(false);
+        this.runtime?.setAutoSpin(true, 1.25);
+        const roundId = round.roundId;
+        window.setTimeout(() => {
+          if (this.gameActive && !this.pkFinished && this.currentRound?.roundId === roundId) {
+            this.speakItemWord();
+          }
+        }, 220);
+      }
       this.renderProgressBadges();
       this.audio.playTap(0.72);
     }
 
     this.renderGameRound();
-    if (round.solved) {
+    if (round.solved || round.failed) {
       this.gameFeedbackCardEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
   }
@@ -2005,29 +2170,36 @@ class EarlyEduApp {
     const round = this.currentRound;
     if (!round) return;
 
+    const roundOver = round.solved || round.failed;
+    const isPk = this.gameMode === 'pk';
+    const isKidTurn = !isPk || this.getCurrentPkPlayer() === 'kid';
+    const playerLabel = isKidTurn ? '👦 宝宝队' : '👨‍👩‍👧 家长队';
+
     const missedCount = this.progressStore.getSnapshot().missedCount;
     this.gameReviewBannerEl.hidden = !this.reviewMistakesOnly;
     if (this.reviewMistakesOnly) {
       this.gameReviewTextEl.textContent =
         missedCount > 0
           ? `🎯 错词巩固模式：还剩 ${missedCount} 个待掌握宝贝`
-          : '🎉 全部错词都攻克啦！下一题自动回到 70 种全图鉴';
+          : `🎉 全部错词都攻克啦！下一题自动回到 ${ALL_DAILY_ITEMS.length} 种全图鉴`;
     }
 
     const meta = GAME_MODES.find((m) => m.id === round.mode) ?? GAME_MODES[0];
-    this.gameStagePillEl.textContent = round.solved
+    this.gameStagePillEl.textContent = roundOver
       ? `🎉 揭晓谜底：${round.targetItem.name}`
-      : round.useSilhouette
-        ? `${meta.icon} ${meta.label} · 360° 拖动观察轮廓`
-        : `${meta.icon} ${meta.label} · 拖动旋转看清楚`;
+      : isPk
+        ? `⚔️ ${playerLabel} · ${meta.icon} ${meta.shortLabel}`
+        : round.useSilhouette
+          ? `${meta.icon} ${meta.label} · 360° 拖动观察轮廓`
+          : `${meta.icon} ${meta.label} · 拖动旋转看清楚`;
 
-    this.gamePromptTitleEl.textContent = round.promptTitle;
+    this.gamePromptTitleEl.textContent = isPk ? `${playerLabel}：${round.promptTitle}` : round.promptTitle;
     this.gamePromptSubEl.textContent = round.promptSubtitle;
 
-    // 听音认词 / 生活分类随时可重听读音；影子猜猜乐仅在答对揭晓后开放重听，绝不剧透
-    this.gameReplayBtnEl.hidden = !round.autoSpeakWord && !round.solved;
-    this.gameHintBtnEl.hidden = round.solved;
-    this.gameHintBoxEl.hidden = !round.hintUsed || round.solved;
+    // 听音认词 / 生活分类随时可重听读音；影子猜猜乐仅在揭晓后开放重听，绝不剧透
+    this.gameReplayBtnEl.hidden = !round.autoSpeakWord && !roundOver;
+    this.gameHintBtnEl.hidden = roundOver;
+    this.gameHintBoxEl.hidden = !round.hintUsed || roundOver;
     if (round.hintUsed) {
       this.gameHintBoxEl.textContent = round.hintText;
     }
@@ -2047,11 +2219,11 @@ class EarlyEduApp {
       const secondary = document.createElement('span');
       secondary.className = 'game-opt-secondary';
       secondary.textContent =
-        round.solved && opt.isCorrect && opt.revealLabel ? opt.revealLabel : opt.secondaryLabel;
+        roundOver && opt.isCorrect && opt.revealLabel ? opt.revealLabel : opt.secondaryLabel;
 
       btn.append(primary, secondary);
 
-      if (round.solved) {
+      if (roundOver) {
         btn.disabled = true;
         if (opt.isCorrect) btn.classList.add('is-correct');
         else if (round.wrongOptionIds.has(opt.id)) btn.classList.add('is-wrong');
@@ -2064,13 +2236,29 @@ class EarlyEduApp {
       this.gameOptionsEl.appendChild(btn);
     }
 
+    if (isPk) {
+      if (this.pkTurnIndex + 1 >= PK_TOTAL_ROUNDS) {
+        this.gameNextBtnEl.textContent = '🏆 查看 PK 颁奖结果';
+      } else {
+        this.gameNextBtnEl.textContent = isKidTurn ? '下一轮：家长接招 →' : '下一轮：宝宝出招 →';
+      }
+    } else {
+      this.gameNextBtnEl.textContent = '下一题 →';
+    }
+
     if (round.solved) {
       this.gameFeedbackCardEl.hidden = false;
       this.gameFeedbackCardEl.className = 'game-feedback-card is-success';
-      this.gameFeedbackTextEl.textContent =
-        this.gameMode === 'rush'
+      this.gameFeedbackTextEl.textContent = isPk
+        ? `🎉 ${playerLabel} +1 分！${round.successNote}`
+        : this.gameMode === 'rush'
           ? `⚡ +1 分！${round.successNote}（自动跳下一题…）`
           : `⭐ +1 星星！${round.successNote}`;
+      this.gameNextActionsEl.hidden = false;
+    } else if (round.failed) {
+      this.gameFeedbackCardEl.hidden = false;
+      this.gameFeedbackCardEl.className = 'game-feedback-card is-retry';
+      this.gameFeedbackTextEl.textContent = `💡 本轮未得分！正确答案是「${round.targetItem.name}」，已经记住啦，快交给下一位出招吧！`;
       this.gameNextActionsEl.hidden = false;
     } else if (round.wrongOptionIds.size > 0) {
       this.gameFeedbackCardEl.hidden = false;
@@ -2147,7 +2335,7 @@ class EarlyEduApp {
       btn.classList.toggle('is-active', f === this.albumFilter);
     });
 
-    // 渲染 70 种物品点亮贴纸网格
+    // 渲染全部物品点亮贴纸网格
     const filtered = ALL_DAILY_ITEMS.filter((it) => {
       if (this.albumFilter === 'explored') return this.progressStore.isExplored(it.id);
       if (this.albumFilter === 'unexplored') return !this.progressStore.isExplored(it.id);
@@ -2162,8 +2350,8 @@ class EarlyEduApp {
       empty.style.gridColumn = '1 / -1';
       empty.textContent =
         this.albumFilter === 'missed'
-          ? '太棒了！目前没有待复习错词，去玩一局 60 秒大闯关吧！'
-          : '全部 70 种日常万物都已经点亮探索完成啦，你是超级观察家！';
+          ? '太棒了！目前没有待复习错词，去玩一局 60 秒大闯关或亲子 PK 吧！'
+          : `全部 ${ALL_DAILY_ITEMS.length} 种日常万物都已经点亮探索完成啦，你是超级观察家！`;
       this.albumGridEl.appendChild(empty);
       return;
     }
