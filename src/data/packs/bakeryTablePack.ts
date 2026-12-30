@@ -406,7 +406,7 @@ export const BAKERY_TABLE_SCAN_PACK: readonly ScanItemBlueprint[] = [
     aliases: ['南瓜', '金瓜', '大南瓜', '贝贝南瓜', '窝瓜', 'pumpkin', 'squash'],
     model: {
       url: '/models/sim_pumpkin/sim_pumpkin.glb',
-      targetSize: 2.32,
+      targetSize: 1.96,
       defaultRotation: [0, 0.25, 0],
       splitAxis: 'y',
       cutFace: 'pumpkin',

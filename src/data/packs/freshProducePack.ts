@@ -504,7 +504,7 @@ export const FRESH_PRODUCE_SCAN_PACK: readonly ScanItemBlueprint[] = [
     aliases: ['西红柿', '番茄', '大番茄', '红番茄', '圣女果', 'tomato'],
     model: {
       url: '/models/sim_tomato/sim_tomato.glb',
-      targetSize: 2.24,
+      targetSize: 1.92,
       defaultRotation: [0, 0, 0],
       splitAxis: 'y',
       cutFace: 'tomato',
