@@ -747,10 +747,10 @@ export class RealScanScene {
     const s = this.runtime.getResponsiveDistanceScale();
     const extraPull = dissectLevel > 0.7 ? 0.35 * s : 0;
     if (axis === 'y') {
-      // 水平横切：舒展俯视切面与上方浮升的 3D 核心结构，留足顶部空间不切边
+      // 水平横切：舒展俯视切面与上方浮升的 3D 核心结构，为高挑水果留足顶部安全边距不切边
       this.runtime.animateCameraTo(
-        new THREE.Vector3(0.32 * s, (2.95 + extraPull * 0.45) * s, (4.95 + extraPull) * s),
-        new THREE.Vector3(0, 0.28, 0)
+        new THREE.Vector3(0.32 * s, (3.22 + extraPull * 0.65) * s, (5.35 + extraPull * 1.15) * s),
+        new THREE.Vector3(0, 0.34, 0)
       );
     } else if (axis === 'z') {
       // 矢状面生物解剖（三文鱼）：正对完整鱼体切面，抬起的银鳞盖与前移 3D 鱼鳔/脊椎/鳃弓完整入镜
@@ -972,9 +972,9 @@ export class RealScanScene {
       const extractAnim = Math.max(0, Math.min(1, (this.dissectAnim - 0.5) * 2));
 
       if (this.activeCutAxis === 'y') {
-        const extraLift = extractAnim * 0.28;
-        this.halfA.position.set(0, splitAnim * 0.76 + extraLift, -splitAnim * 0.56 - extractAnim * 0.14);
-        this.halfA.rotation.set(-splitAnim * 0.76, 0, 0);
+        const extraLift = extractAnim * 0.15;
+        this.halfA.position.set(0, splitAnim * 0.68 + extraLift, -splitAnim * 0.52 - extractAnim * 0.12);
+        this.halfA.rotation.set(-splitAnim * 0.72, 0, 0);
         this.halfB.position.set(0, -extractAnim * 0.1, 0);
         this.halfB.rotation.set(0, 0, 0);
 
@@ -990,10 +990,10 @@ export class RealScanScene {
         this.clipPlaneB.constant += 0.001;
       } else if (this.activeCutAxis === 'z') {
         // 矢状面生物解剖（三文鱼）：halfA 稳居正中展示完整内部切面，halfB（前侧银鳞盖）优雅抬起后倾让出视野
-        this.halfA.position.set(0, -extractAnim * 0.06, -splitAnim * 0.08);
+        this.halfA.position.set(0, -extractAnim * 0.05, -splitAnim * 0.06);
         this.halfA.rotation.set(0, 0, 0);
-        this.halfB.position.set(0, splitAnim * 0.96 + extractAnim * 0.16, -splitAnim * 0.34);
-        this.halfB.rotation.set(-splitAnim * 0.56, 0, 0);
+        this.halfB.position.set(0, splitAnim * 0.84 + extractAnim * 0.1, -splitAnim * 0.28);
+        this.halfB.rotation.set(-splitAnim * 0.48, 0, 0);
 
         this.halfA.updateMatrixWorld(true);
         this.halfB.updateMatrixWorld(true);

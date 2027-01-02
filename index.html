@@ -156,29 +156,6 @@
 
             <!-- 舞台底部主操作区 -->
             <div class="stage-overlay-bottom">
-              <!-- 3D 连续拆解滑块（完整 0% → 切开剖面 50% → 生物核心立体拆解 100%） -->
-              <div id="dissect-scrubber" class="dissect-scrubber" hidden>
-                <div class="dissect-scrubber-head">
-                  <span class="dissect-scrubber-label">🔪 自由拆解</span>
-                  <span id="dissect-pct" class="dissect-pct">完整 0%</span>
-                </div>
-                <input
-                  id="dissect-range"
-                  class="dissect-range"
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="1"
-                  value="0"
-                  aria-label="拖动控制 3D 模型切开与立体拆解进度"
-                />
-                <div class="dissect-ticks">
-                  <button type="button" class="dissect-tick" data-dissect-preset="0">完整</button>
-                  <button type="button" class="dissect-tick" data-dissect-preset="50">切开剖面</button>
-                  <button type="button" class="dissect-tick" data-dissect-preset="100">立体拆解</button>
-                </div>
-              </div>
-
               <div class="action-row">
                 <button type="button" id="btn-primary-action" class="primary-cta">敲一敲蛋壳</button>
                 <button type="button" id="btn-peel-all" class="secondary-action" hidden>一键完成</button>
@@ -194,6 +171,27 @@
                 </span>
                 <span class="sheet-teaser-cta">结构与双语 ↑</span>
               </button>
+            </div>
+          </div>
+
+          <!-- 停靠于 3D 舞台正下方的超薄单行连续拆解条（移出画面浮层，0 遮挡 3D 实物） -->
+          <div id="dissect-scrubber" class="dissect-scrubber" hidden>
+            <span class="dissect-scrubber-label">🔪 自由拆解</span>
+            <span id="dissect-pct" class="dissect-pct">完整 0%</span>
+            <input
+              id="dissect-range"
+              class="dissect-range"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value="0"
+              aria-label="拖动控制 3D 模型切开与立体拆解进度"
+            />
+            <div class="dissect-ticks">
+              <button type="button" class="dissect-tick" data-dissect-preset="0">完整</button>
+              <button type="button" class="dissect-tick" data-dissect-preset="50">切开</button>
+              <button type="button" class="dissect-tick" data-dissect-preset="100">拆解</button>
             </div>
           </div>
 

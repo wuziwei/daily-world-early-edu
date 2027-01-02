@@ -702,7 +702,7 @@ export const ORCHARD_HARVEST_SCAN_PACK: readonly ScanItemBlueprint[] = [
     model: {
       url: '/models/sim_salmon/sim_salmon.glb',
       targetSize: 2.64,
-      defaultRotation: [0.06, Math.PI / 2 - 0.18, -Math.PI / 2],
+      defaultRotation: [0, Math.PI / 2, -Math.PI / 2],
       splitAxis: 'z',
       cutFace: 'salmon',
     },

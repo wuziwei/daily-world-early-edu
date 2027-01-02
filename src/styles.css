@@ -1475,6 +1475,10 @@ body.is-immersive .stage-top-bar {
   body.is-immersive .sheet-teaser {
     display: none;
   }
+
+  body.is-immersive .dissect-scrubber {
+    padding-bottom: calc(6px + var(--safe-bottom));
+  }
 }
 
 /* iPhone 窄屏（<= 460px）隐藏顶栏图标，确保所有核心按钮一屏完整不裁切 */
@@ -1629,6 +1633,7 @@ body.is-game-mode .stage-overlay-bottom,
 body.is-game-mode .peel-progress,
 body.is-game-mode .hotspots-layer,
 body.is-game-mode #stage-stepper,
+body.is-game-mode #dissect-scrubber,
 body.is-game-mode .tv-dock {
   display: none !important;
 }
@@ -2565,26 +2570,20 @@ body.is-game-mode .tv-dock {
   }
 }
 
-/* ================= 3D 连续拆解滑块 & 生物学解剖小档案 ================= */
+/* ================= 停靠式超薄单行 3D 连续拆解条（移出 3D 画布，0 遮挡） & 生物学解剖小档案 ================= */
 .dissect-scrubber {
-  width: min(360px, calc(100% - 20px));
-  margin: 0 auto 10px;
-  padding: 9px 14px 8px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(184, 200, 216, 0.72);
-  box-shadow: 0 8px 24px rgba(20, 32, 44, 0.08);
-  pointer-events: auto;
-}
-
-.dissect-scrubber-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 4px;
+  gap: 10px;
+  min-height: 42px;
+  padding: 6px 16px;
+  background: linear-gradient(180deg, #fafcfe 0%, #f4f8fc 100%);
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.dissect-scrubber[hidden] {
+  display: none !important;
 }
 
 .dissect-scrubber-label {
@@ -2592,37 +2591,44 @@ body.is-game-mode .tv-dock {
   font-weight: 700;
   color: var(--text-primary);
   letter-spacing: 0.01em;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .dissect-pct {
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   font-weight: 700;
   color: var(--accent-strong);
   background: var(--accent-soft);
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: var(--radius-pill);
+  white-space: nowrap;
+  flex-shrink: 0;
+  min-width: 82px;
+  text-align: center;
 }
 
 .dissect-range {
-  width: 100%;
+  flex: 1;
+  min-width: 72px;
   height: 6px;
-  margin: 6px 0 4px;
+  margin: 0;
   appearance: none;
   -webkit-appearance: none;
   border-radius: var(--radius-pill);
-  background: linear-gradient(90deg, #e2ebf3 0%, #f5cfa0 52%, #e07c16 100%);
+  background: linear-gradient(90deg, #dce6f0 0%, #f5cfa0 52%, #e07c16 100%);
   outline: none;
   cursor: pointer;
 }
 
 .dissect-range::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   background: #ffffff;
   border: 3px solid var(--accent);
-  box-shadow: 0 2px 8px rgba(168, 84, 4, 0.34);
+  box-shadow: 0 2px 6px rgba(168, 84, 4, 0.32);
   transition: transform 0.16s var(--ease-out);
 }
 
@@ -2632,29 +2638,34 @@ body.is-game-mode .tv-dock {
 }
 
 .dissect-range::-moz-range-thumb {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   background: #ffffff;
   border: 3px solid var(--accent);
-  box-shadow: 0 2px 8px rgba(168, 84, 4, 0.34);
+  box-shadow: 0 2px 6px rgba(168, 84, 4, 0.32);
 }
 
 .dissect-ticks {
-  display: flex;
-  justify-content: space-between;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 3px;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
 }
 
 .dissect-tick {
   border: none;
   background: transparent;
-  padding: 2px 6px;
-  border-radius: 8px;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
   font-size: 0.72rem;
   font-weight: 600;
   color: var(--text-muted);
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
@@ -2662,7 +2673,7 @@ body.is-game-mode .tv-dock {
 .dissect-tick:hover,
 .dissect-tick.is-active {
   color: var(--accent-strong);
-  background: rgba(254, 243, 226, 0.92);
+  background: var(--accent-soft);
 }
 
 /* 生物学解剖小档案（右侧知识面板） */
@@ -2786,9 +2797,24 @@ body.is-game-mode .tv-dock {
 
 @media (max-width: 760px) {
   .dissect-scrubber {
-    width: calc(100% - 12px);
-    padding: 7px 11px 6px;
-    margin-bottom: 7px;
+    gap: 6px;
+    min-height: 38px;
+    padding: 5px 10px;
+  }
+
+  .dissect-scrubber-label {
+    display: none;
+  }
+
+  .dissect-pct {
+    min-width: 64px;
+    padding: 2px 7px;
+    font-size: 0.7rem;
+  }
+
+  .dissect-tick {
+    padding: 2px 6px;
+    font-size: 0.7rem;
   }
 
   .anatomy-layers {

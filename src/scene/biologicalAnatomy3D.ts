@@ -174,82 +174,92 @@ export function buildBiologicalOrganRig(opts: BuildRigOptions): AnatomyOrganRig 
   // 3. 三文鱼矢状面生物解剖（3D 鲜红鳃弓 + 银白珍珠气囊鱼鳔 + 雪白分节脊椎骨刺！）
   if (itemId === 'salmon') {
     const fishW = scaledSize.x; // ~2.64
-    const fishH = scaledSize.y;
+    const fishH = scaledSize.y; // ~1.06（含背鳍）
 
-    // 3a. 头部 4 层弧形鲜红鳃弓
+    // 3a. 头部 4 层弧形鲜红鳃弓（紧凑贴合鳃盖后方腔室，绝不垂落鱼颌下方）
     const gillGroup = new THREE.Group();
     const gillMat = new THREE.MeshPhysicalMaterial({
       color: 0xdc2626,
-      roughness: 0.26,
-      clearcoat: 0.72,
+      roughness: 0.24,
+      clearcoat: 0.78,
     });
     for (let i = 0; i < 4; i++) {
-      const arch = new THREE.Mesh(new THREE.TorusGeometry(fishH * (0.16 + i * 0.028), 0.018, 10, 20, Math.PI * 0.78), gillMat);
-      arch.position.set(-fishW * 0.28 + i * 0.045, -fishH * 0.04, i * 0.012);
-      arch.rotation.z = -Math.PI * 0.88;
+      const arch = new THREE.Mesh(
+        new THREE.TorusGeometry(fishH * (0.072 + i * 0.015), 0.011, 10, 22, Math.PI * 0.72),
+        gillMat
+      );
+      arch.position.set(-fishW * 0.275 + i * 0.026, -fishH * 0.045, i * 0.008);
+      arch.rotation.z = -Math.PI * 0.36;
       arch.castShadow = true;
-      arch.renderOrder = 9;
+      arch.renderOrder = 10;
       gillGroup.add(arch);
     }
     tagPickable(gillGroup, firstPartId, pickables);
 
-    // 3b. 银白珍珠光泽两室气囊鱼鳔（帮助硬骨鱼在水里沉浮的核心器官！）
+    // 3b. 银白珍珠光泽两室气囊鱼鳔（精致修长双腔气囊，显露周围橘红 W 形肌节）
     const bladderGroup = new THREE.Group();
     const bladderMat = new THREE.MeshPhysicalMaterial({
-      color: 0xf1f5f9,
-      roughness: 0.14,
-      metalness: 0.12,
+      color: 0xf4f8fc,
+      roughness: 0.12,
+      metalness: 0.14,
       clearcoat: 0.96,
-      clearcoatRoughness: 0.08,
+      clearcoatRoughness: 0.06,
       emissive: 0x38bdf8,
-      emissiveIntensity: 0.08,
+      emissiveIntensity: 0.1,
     });
-    const lobeA = new THREE.Mesh(new THREE.SphereGeometry(fishH * 0.14, 24, 18), bladderMat);
-    lobeA.scale.set(2.1, 0.85, 0.82);
-    lobeA.position.set(-0.08, -0.02, 0);
-    const lobeB = new THREE.Mesh(new THREE.SphereGeometry(fishH * 0.11, 20, 16), bladderMat);
-    lobeB.scale.set(1.55, 0.76, 0.76);
-    lobeB.position.set(0.24, -0.01, 0);
+    const lobeA = new THREE.Mesh(new THREE.SphereGeometry(fishH * 0.074, 24, 18), bladderMat);
+    lobeA.scale.set(2.25, 0.72, 0.72);
+    lobeA.position.set(-0.08, -fishH * 0.065, 0);
+    const lobeB = new THREE.Mesh(new THREE.SphereGeometry(fishH * 0.058, 20, 16), bladderMat);
+    lobeB.scale.set(1.75, 0.64, 0.64);
+    lobeB.position.set(0.15, -fishH * 0.052, 0);
     bladderGroup.add(lobeA, lobeB);
     bladderGroup.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) {
         o.castShadow = true;
-        o.renderOrder = 10;
+        o.renderOrder = 11;
       }
     });
     tagPickable(bladderGroup, midPartId, pickables);
 
-    // 3c. 雪白分节鱼脊椎与弧形肋骨
+    // 3c. 雪白分节鱼脊椎（14 节椎体骨珠 + 背/腹斜刺，醒目居于鱼鳔正上方背轴线上）
     const spineGroup = new THREE.Group();
     const boneMat = new THREE.MeshStandardMaterial({
-      color: 0xfaf6ec,
-      roughness: 0.42,
-      metalness: 0.05,
+      color: 0xfdfaf2,
+      roughness: 0.36,
+      metalness: 0.06,
     });
-    const spineLen = fishW * 0.56;
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.011, spineLen, 10), boneMat);
+    const spineLen = fishW * 0.58;
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.008, spineLen, 10), boneMat);
     rod.rotation.z = Math.PI / 2;
-    rod.position.set(fishW * 0.06, fishH * 0.08, 0);
+    rod.position.set(fishW * 0.06, fishH * 0.045, 0);
     spineGroup.add(rod);
-    const ribGeo = new THREE.CylinderGeometry(0.007, 0.004, fishH * 0.24, 6);
-    for (let i = 0; i < 12; i++) {
-      const t = i / 11;
-      const rx = -fishW * 0.18 + t * spineLen * 0.9;
-      const ribLenScale = 0.65 + Math.sin(t * Math.PI) * 0.55;
+    const vertebraGeo = new THREE.SphereGeometry(0.019, 10, 8);
+    const ribGeo = new THREE.CylinderGeometry(0.006, 0.0035, fishH * 0.16, 6);
+    for (let i = 0; i < 14; i++) {
+      const t = i / 13;
+      const rx = -fishW * 0.21 + t * spineLen * 0.94;
+      const ribLenScale = 0.58 + Math.sin(t * Math.PI) * 0.62;
+
+      const bead = new THREE.Mesh(vertebraGeo, boneMat);
+      bead.scale.set(1.15, 0.92 - t * 0.28, 0.92 - t * 0.28);
+      bead.position.set(rx, fishH * 0.045, 0.004);
+      spineGroup.add(bead);
+
       const dorsal = new THREE.Mesh(ribGeo, boneMat);
-      dorsal.scale.set(1, ribLenScale * 0.75, 1);
-      dorsal.position.set(rx + 0.03, fishH * 0.08 + fishH * 0.09 * ribLenScale, 0);
-      dorsal.rotation.z = -0.45;
+      dorsal.scale.set(1, ribLenScale * 0.85, 1);
+      dorsal.position.set(rx + 0.025, fishH * 0.045 + fishH * 0.065 * ribLenScale, 0);
+      dorsal.rotation.z = -0.48;
       const ventral = new THREE.Mesh(ribGeo, boneMat);
-      ventral.scale.set(1, ribLenScale, 1);
-      ventral.position.set(rx + 0.04, fishH * 0.08 - fishH * 0.11 * ribLenScale, 0);
-      ventral.rotation.z = 0.42;
+      ventral.scale.set(1, ribLenScale * 0.95, 1);
+      ventral.position.set(rx + 0.032, fishH * 0.045 - fishH * 0.072 * ribLenScale, 0);
+      ventral.rotation.z = 0.44;
       spineGroup.add(dorsal, ventral);
     }
     spineGroup.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) {
         o.castShadow = true;
-        o.renderOrder = 9;
+        o.renderOrder = 10;
       }
     });
     tagPickable(spineGroup, corePartId, pickables);
@@ -265,16 +275,16 @@ export function buildBiologicalOrganRig(opts: BuildRigOptions): AnatomyOrganRig 
         const e = THREE.MathUtils.smoothstep(extractAnim, 0, 1);
         const s = 0.01 + 0.99 * e;
         const pulse = 1 + pulseAmount * 0.12;
-        const bob = Math.sin(elapsed * 2.4) * 0.022 * e;
+        const bob = Math.sin(elapsed * 2.4) * 0.018 * e;
 
-        gillGroup.position.set(-0.08 * e, -0.02 * e + bob * 0.6, 0.28 * e + 0.04);
+        gillGroup.position.set(-0.04 * e, 0.01 * e + bob * 0.5, 0.24 * e + 0.05);
         gillGroup.scale.setScalar(s * pulse);
 
-        bladderGroup.position.set(0.02, -0.04 * e + bob, 0.48 * e + 0.06);
-        bladderGroup.rotation.y = Math.sin(elapsed * 1.4) * 0.18 * e;
+        bladderGroup.position.set(0.01, -0.02 * e + bob, 0.36 * e + 0.07);
+        bladderGroup.rotation.y = Math.sin(elapsed * 1.4) * 0.14 * e;
         bladderGroup.scale.setScalar(s * pulse);
 
-        spineGroup.position.set(0.02, 0.08 * e + bob * 0.4, 0.24 * e + 0.03);
+        spineGroup.position.set(0.02, 0.05 * e + bob * 0.4, 0.26 * e + 0.05);
         spineGroup.scale.setScalar(s * pulse);
       },
     };

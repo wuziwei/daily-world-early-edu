@@ -1727,7 +1727,7 @@ class EarlyEduApp {
       const pct = Math.round(this.realScanScene.getDissectLevel() * 100);
       this.dissectRangeEl.value = String(pct);
       this.dissectPctEl.textContent =
-        pct < 8 ? '完整 0%' : pct < 72 ? `切开剖面 ${pct}%` : `立体拆解 ${pct}%`;
+        pct < 8 ? '完整 0%' : pct < 72 ? `切开 ${pct}%` : `拆解 ${pct}%`;
 
       const activePreset = pct < 15 ? 0 : pct < 72 ? 50 : 100;
       document.querySelectorAll<HTMLButtonElement>('[data-dissect-preset]').forEach((btn) => {
