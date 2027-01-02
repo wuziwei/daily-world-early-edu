@@ -49,8 +49,8 @@ export function buildItemDefinition(bp: ScanItemBlueprint): DailyItemDefinition 
   const [p0, p1, p2] = bp.parts;
 
   const action0 = canSplit ? `切开看${bp.name}里面` : `近看${p1.name}`;
-  const action1 = canSplit ? `聚焦${p2.name}` : `再看${p2.name}`;
-  const action2 = canSplit ? `合上/再切开${bp.name}` : `回到整体外观`;
+  const action1 = canSplit ? `拆出${p2.name}` : `再看${p2.name}`;
+  const action2 = canSplit ? `合拢/再拆解${bp.name}` : `回到整体外观`;
 
   return {
     id: bp.id,
@@ -67,21 +67,27 @@ export function buildItemDefinition(bp: ScanItemBlueprint): DailyItemDefinition 
           toddler: {
             title: bp.name,
             actionLabel: action0,
-            hint: `转一转、拉近看真实的${bp.name}，再点下面按钮继续探索！`,
+            hint: canSplit
+              ? `转一转看真实的${bp.name}，点下面按钮或拖动拆解滑块切开看看！`
+              : `转一转、拉近看真实的${bp.name}，再点下面按钮继续探索！`,
             tvHint: '方向键旋转观察，确认键推进。',
             narration: bp.intros.toddler,
           },
           explorer: {
             title: bp.name,
             actionLabel: action0,
-            hint: `仔细观察实拍扫描的${bp.name}外观细节，点击按钮深入探索构成。`,
+            hint: canSplit
+              ? `观察真实的${bp.name}外观，点击按钮或滑动下方滑块切开剖析内部结构。`
+              : `仔细观察实拍扫描的${bp.name}外观细节，点击按钮深入探索构成。`,
             tvHint: '方向键旋转观察，确认键推进。',
             narration: bp.intros.explorer,
           },
           scientist: {
             title: bp.name,
             actionLabel: action0,
-            hint: `多角度观察摄影测量级真实模型，点击进入下一步结构与原理解析。`,
+            hint: canSplit
+              ? `观察真实模型外观，点击剖切或拖动拆解滑块进行分层生物学解剖。`
+              : `多角度观察摄影测量级真实模型，点击进入下一步结构与原理解析。`,
             tvHint: '方向键旋转，确认键推进。',
             narration: bp.intros.scientist,
           },
@@ -94,21 +100,27 @@ export function buildItemDefinition(bp: ScanItemBlueprint): DailyItemDefinition 
           toddler: {
             title: `认识${p1.toddlerName ?? p1.name}`,
             actionLabel: action1,
-            hint: `${p1.toddlerName ?? p1.name}露出来啦，点一点听讲解！`,
+            hint: canSplit
+              ? `${p1.toddlerName ?? p1.name}露出来啦，再点一下把里面的核心拆出来！`
+              : `${p1.toddlerName ?? p1.name}露出来啦，点一点听讲解！`,
             tvHint: '确认键继续探索。',
             narration: `哇，看到${p1.toddlerName ?? p1.name}啦！${p1.toddlerDesc}`,
           },
           explorer: {
             title: `${canSplit ? '剖开观察' : '近距离观察'}${p1.name}`,
             actionLabel: action1,
-            hint: `观察真实的${p1.name}，点击继续聚焦${p2.name}。`,
+            hint: canSplit
+              ? `观察真实的${p1.name}，可切换纵切/横切对比，或继续立体拆出${p2.name}！`
+              : `观察真实的${p1.name}，点击继续聚焦${p2.name}。`,
             tvHint: '确认键继续。',
             narration: `来看看${bp.name}的${p1.name}：${p1.explorerDesc}`,
           },
           scientist: {
             title: `结构解析：${p1.scientistName ?? p1.name}`,
             actionLabel: action1,
-            hint: `结合真实扫描表面与解剖结构观察，点击聚焦${p2.scientistName ?? p2.name}。`,
+            hint: canSplit
+              ? `结合剖切面与生物学解剖档案观察，可切换纵/横切面或拆出${p2.scientistName ?? p2.name}。`
+              : `结合真实扫描表面与解剖结构观察，点击聚焦${p2.scientistName ?? p2.name}。`,
             tvHint: '确认键聚焦核心。',
             narration: `现在解析${bp.name}的${p1.scientistName ?? p1.name}：${p1.scientistDesc}`,
           },
@@ -116,7 +128,7 @@ export function buildItemDefinition(bp: ScanItemBlueprint): DailyItemDefinition 
       },
       {
         id: 'core',
-        shortName: `探秘${p2.name.slice(0, 3)}`,
+        shortName: canSplit ? '立体拆解' : `探秘${p2.name.slice(0, 4)}`,
         instruction: {
           toddler: {
             title: `认识${p2.toddlerName ?? p2.name}啦`,

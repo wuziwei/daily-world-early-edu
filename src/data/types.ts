@@ -79,7 +79,9 @@ export interface ScanModelConfig {
   onlyNodes?: string[];
   /** 隐藏源 glTF 中的冗余辅助配件（如过长挂绳） */
   hideNodes?: string[];
-  splitAxis: 'none' | 'x' | 'y';
+  splitAxis: 'none' | 'x' | 'y' | 'z';
+  /** 是否支持在舞台实时切换「纵切 / 横切」双方向生物解剖面（仅限 x/y 植物类） */
+  dualCutAxis?: boolean;
   cutFace?: CutFaceKind;
   partOrder: [string, string, string];
   anchors: Record<string, [number, number, number]>;

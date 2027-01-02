@@ -492,7 +492,8 @@ export const FOOD_LIFE_SCAN_PACK: readonly ScanItemBlueprint[] = [
       url: '/models/carrot_cake/carrot_cake_1k.gltf',
       targetSize: 2.45,
       standY: -0.94,
-      splitAxis: 'none',
+      splitAxis: 'x',
+      cutFace: 'carrot_cake',
     },
     lookAndFeel: '松软湿润、藏着细碎胡萝卜丝和坚果碎、顶上覆着奶酪霜的经典点心。',
     intros: {
@@ -610,7 +611,8 @@ export const FOOD_LIFE_SCAN_PACK: readonly ScanItemBlueprint[] = [
       url: '/models/strawberry_chocolate_cake/strawberry_chocolate_cake_1k.gltf',
       targetSize: 2.45,
       standY: -0.96,
-      splitAxis: 'none',
+      splitAxis: 'x',
+      cutFace: 'strawberry_cake',
     },
     lookAndFeel: '点缀鲜红草莓、浓郁巧克力淋面与松软蛋糕胚的甜蜜生日点心。',
     intros: {

@@ -121,7 +121,12 @@
                   <button type="button" class="seg-btn is-active" data-variety="brown" aria-pressed="true">土鸡蛋</button>
                   <button type="button" class="seg-btn" data-variety="white" aria-pressed="false">白壳蛋</button>
                 </div>
+                <div id="cut-axis-group" class="segmented segmented-glass" aria-label="切换生物解剖切面方向" hidden>
+                  <button type="button" class="seg-btn is-active" data-cut-axis="x" aria-pressed="true">纵切</button>
+                  <button type="button" class="seg-btn" data-cut-axis="y" aria-pressed="false">横切</button>
+                </div>
                 <div class="segmented segmented-glass" aria-label="观察辅助视图">
+                  <button type="button" id="btn-autospin" class="seg-btn" aria-pressed="false" title="开启或暂停 360° 慢速自转">自转</button>
                   <button type="button" id="btn-xray" class="seg-btn" aria-pressed="false">透视</button>
                   <button type="button" id="btn-labels" class="seg-btn is-active" aria-pressed="true">标注</button>
                   <button type="button" id="btn-exit-fullscreen" class="seg-btn is-active" hidden>退出全屏</button>
@@ -151,6 +156,29 @@
 
             <!-- 舞台底部主操作区 -->
             <div class="stage-overlay-bottom">
+              <!-- 3D 连续拆解滑块（完整 0% → 切开剖面 50% → 生物核心立体拆解 100%） -->
+              <div id="dissect-scrubber" class="dissect-scrubber" hidden>
+                <div class="dissect-scrubber-head">
+                  <span class="dissect-scrubber-label">🔪 自由拆解</span>
+                  <span id="dissect-pct" class="dissect-pct">完整 0%</span>
+                </div>
+                <input
+                  id="dissect-range"
+                  class="dissect-range"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  value="0"
+                  aria-label="拖动控制 3D 模型切开与立体拆解进度"
+                />
+                <div class="dissect-ticks">
+                  <button type="button" class="dissect-tick" data-dissect-preset="0">完整</button>
+                  <button type="button" class="dissect-tick" data-dissect-preset="50">切开剖面</button>
+                  <button type="button" class="dissect-tick" data-dissect-preset="100">立体拆解</button>
+                </div>
+              </div>
+
               <div class="action-row">
                 <button type="button" id="btn-primary-action" class="primary-cta">敲一敲蛋壳</button>
                 <button type="button" id="btn-peel-all" class="secondary-action" hidden>一键完成</button>
@@ -186,7 +214,7 @@
           <div class="info-scroll-body">
             <!-- 探索模式主面板 -->
             <div id="explore-panel">
-              <!-- 7 大生活分类筛选 + 50 种高拟真日常实物快捷切换栏 -->
+              <!-- 7 大生活分类筛选 + 130 种高拟真日常实物快捷切换栏 -->
               <div id="desktop-cat-tabs" class="cat-tabs" role="tablist" aria-label="物品分类"></div>
               <div id="desktop-item-picks" class="item-picks item-picks-sidebar" aria-label="切换日常物品"></div>
 
@@ -250,6 +278,18 @@
 
               <!-- Tab 1: 解剖结构 -->
               <div id="tab-structure" class="tab-panel" role="tabpanel">
+                <!-- 生物学解剖小档案（食物专属：分类学徽章 + 由外向内可点击联动 3D 解剖层级） -->
+                <section id="anatomy-card" class="anatomy-card" aria-label="生物学解剖小档案" hidden>
+                  <div class="anatomy-card-top">
+                    <span id="anatomy-taxonomy" class="anatomy-taxonomy-badge"></span>
+                    <span id="anatomy-highlight" class="anatomy-highlight-pill"></span>
+                  </div>
+                  <p id="anatomy-organ" class="anatomy-organ-line"></p>
+                  <div id="anatomy-layers" class="anatomy-layers" aria-label="由外向内点击联动拆解"></div>
+                  <p id="anatomy-inquiry" class="anatomy-inquiry"></p>
+                  <p id="anatomy-dual-tip" class="anatomy-dual-tip" hidden></p>
+                </section>
+
                 <div class="parts-selector" id="parts-selector" role="listbox" aria-label="选择物体部位"></div>
 
                 <article class="detail-section">

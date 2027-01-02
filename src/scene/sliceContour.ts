@@ -8,11 +8,11 @@ export interface SliceSegment2D {
 }
 
 /**
- * 真实 3D 扫描网格与剖切平面（x=0 或 y=0）的精确交线与 2D 截面特征数据
+ * 真实 3D 扫描网格与剖切平面（x=0 / y=0 / z=0）的精确交线与 2D 截面特征数据
  */
 export interface ExactSliceData {
-  axis: 'x' | 'y';
-  /** 含少量余量的映射包围盒（x 切: u=z, v=y; y 切: u=x, v=z） */
+  axis: 'x' | 'y' | 'z';
+  /** 含少量余量的映射包围盒（x 切: u=z, v=y; y 切: u=x, v=z; z 切: u=x, v=y） */
   minU: number;
   maxU: number;
   minV: number;
@@ -45,10 +45,10 @@ export interface RasterizedContourField {
 }
 
 /**
- * 遍历 3D 模型全部三角形，求与切平面（x=0 或 y=0）的精确交线段集合。
+ * 遍历 3D 模型全部三角形，求与切平面（x=0 / y=0 / z=0）的精确交线段集合。
  * 算法复杂度 O(T)，1 万面扫描模型在浏览器内仅需 ~2-4ms。
  */
-export function extractExactSliceData(root: THREE.Object3D, axis: 'x' | 'y'): ExactSliceData | null {
+export function extractExactSliceData(root: THREE.Object3D, axis: 'x' | 'y' | 'z'): ExactSliceData | null {
   root.updateMatrixWorld(true);
 
   const vA = new THREE.Vector3();
@@ -63,9 +63,9 @@ export function extractExactSliceData(root: THREE.Object3D, axis: 'x' | 'y'): Ex
   let minV = Infinity;
   let maxV = -Infinity;
 
-  const coord = (v: THREE.Vector3) => (axis === 'x' ? v.x : v.y);
+  const coord = (v: THREE.Vector3) => (axis === 'x' ? v.x : axis === 'y' ? v.y : v.z);
   const toU = (v: THREE.Vector3) => (axis === 'x' ? v.z : v.x);
-  const toV = (v: THREE.Vector3) => (axis === 'x' ? v.y : v.z);
+  const toV = (v: THREE.Vector3) => (axis === 'y' ? v.z : v.y);
 
   const intersectEdge = (a: THREE.Vector3, b: THREE.Vector3, da: number, db: number, out: THREE.Vector3): boolean => {
     // 严格一侧 >= 0 且另一侧 < 0，避免顶点正好落在平面上时重复产生退化零长边
@@ -173,11 +173,12 @@ export function rasterizeSliceContour(slice: ExactSliceData, size: number): Rast
   // 将世界 2D 坐标映射到 Canvas 像素坐标
   // x 切: px 对应 z (minU -> maxU), py 对应 y (maxV -> minV，上为 0)
   // y 切: px 对应 x (minU -> maxU), py 对应 z (minV -> maxV)
+  // z 切: px 对应 x (minU -> maxU), py 对应 y (maxV -> minV，上为 0)
   const mapX = (u: number) => ((u - slice.minU) / slice.widthU) * (size - 1);
   const mapY = (v: number) =>
-    slice.axis === 'x'
-      ? ((slice.maxV - v) / slice.heightV) * (size - 1)
-      : ((v - slice.minV) / slice.heightV) * (size - 1);
+    slice.axis === 'y'
+      ? ((v - slice.minV) / slice.heightV) * (size - 1)
+      : ((slice.maxV - v) / slice.heightV) * (size - 1);
 
   const pxSegs = slice.segments.map((s) => ({
     x0: mapX(s.u0),

@@ -35,7 +35,21 @@ export type CutFaceKind =
   | 'bagel'
   | 'brioche'
   | 'potato'
-  | 'green_apple';
+  | 'green_apple'
+  | 'salmon'
+  | 'garlic'
+  | 'corn'
+  | 'banana'
+  | 'grape'
+  | 'broccoli'
+  | 'bok_choy'
+  | 'steak'
+  | 'cupcake'
+  | 'donut'
+  | 'chocolate_cake'
+  | 'carrot_cake'
+  | 'strawberry_cake'
+  | 'berry_tart';
 
 export interface CutFacePBR {
   albedo: THREE.CanvasTexture;
@@ -57,7 +71,7 @@ export interface OrganicPitPBR {
 }
 
 const cache = new Map<string, CutFacePBR>();
-const pitCache = new Map<'avocado' | 'lychee' | 'peach', OrganicPitPBR>();
+const pitCache = new Map<'avocado' | 'lychee' | 'peach' | 'mango', OrganicPitPBR>();
 
 function fastHash(x: number, y: number, s: number): number {
   let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s | 0, 1442695041)) | 0;
@@ -138,6 +152,7 @@ function heightToNormal(h: Float32Array, size: number, strength: number): THREE.
 /**
  * 轮廓自适应 512px 微距摄影级真实剖面 PBR 生成器
  * - 基于真实 3D 网格与剖切面的交线段构建精确距离场：外皮厚度与果肉渐变严格贴合实际不规则轮廓
+ * - 支持横切（y）与纵切（x）/ 矢状切（z）差异化真实生物学解剖表现
  * - 同步输出精确轮廓 Alpha 遮罩，配合 WebGL Stencil Buffer 实现 100% 像素级零穿帮封口
  */
 export function getContourAwareCutFacePBR(
@@ -145,7 +160,8 @@ export function getContourAwareCutFacePBR(
   slice: ExactSliceData | null,
   variant: 'A' | 'B' = 'B'
 ): CutFacePBR {
-  const cacheKey = `${kind}:${variant}:${slice ? `${slice.segments.length}:${slice.widthU.toFixed(3)}` : 'fallback'}`;
+  const axisTag = slice ? slice.axis : 'x';
+  const cacheKey = `${kind}:${axisTag}:${variant}:${slice ? `${slice.segments.length}:${slice.widthU.toFixed(3)}` : 'fallback'}`;
   const hit = cache.get(cacheKey);
   if (hit) return hit;
 
@@ -254,16 +270,35 @@ export function getContourAwareCutFacePBR(
         const grain = (nFine * 0.65 + ray * 0.35 - 0.5) * 14;
         rgb = [rgb[0] + grain, rgb[1] + grain * 0.95, rgb[2] + grain * 0.8];
         h = nFine * 0.45 + ray * 0.2;
-        // 五角星果室深度刻入
-        if (rCore < 0.38) {
-          const starAng = ang + Math.PI / 2;
-          const starRad = 0.16 + 0.17 * Math.pow(Math.cos(starAng * 2.5), 2);
-          if (rCore < starRad) {
-            const depth = (starRad - rCore) / starRad;
-            rgb = lerpRGB([212, 184, 122], [176, 138, 76], depth * 0.85);
-            h -= depth * 2.6;
-          } else if (rCore < starRad + 0.025) {
-            rgb = lerpRGB(rgb, [156, 118, 60], 0.55);
+        if (axisTag === 'y') {
+          // 水平横切：对称五角星五心皮果室深度刻入
+          if (rCore < 0.38) {
+            const starAng = ang + Math.PI / 2;
+            const starRad = 0.16 + 0.17 * Math.pow(Math.cos(starAng * 2.5), 2);
+            if (rCore < starRad) {
+              const depth = (starRad - rCore) / starRad;
+              rgb = lerpRGB([212, 184, 122], [176, 138, 76], depth * 0.85);
+              h -= depth * 2.6;
+            } else if (rCore < starRad + 0.025) {
+              rgb = lerpRGB(rgb, [156, 118, 60], 0.55);
+            }
+          }
+        } else {
+          // 垂直纵切：心形维管束弧线 + 中轴双瓣纸质心皮果室（贯通果柄洼至花萼洼）
+          const uN = dx / maxD;
+          const vN = dy / maxD;
+          const vascR = Math.hypot(uN / 0.56, vN / 0.72);
+          if (Math.abs(vascR - 1) < 0.045) {
+            rgb = lerpRGB(rgb, [146, 174, 86], 0.52);
+          }
+          const coreEll = Math.hypot(uN / 0.22, vN / 0.34);
+          if (coreEll < 1) {
+            const depth = 1 - coreEll;
+            rgb = lerpRGB([224, 198, 136], [186, 146, 82], depth * 0.8);
+            h -= depth * 2.1;
+          }
+          if (Math.abs(uN) < 0.035 && Math.abs(vN) > 0.3) {
+            rgb = lerpRGB(rgb, [142, 108, 62], 0.45);
           }
         }
         roughness = 0.19;
@@ -417,20 +452,44 @@ export function getContourAwareCutFacePBR(
         clearcoat = 0.96;
         normalStrength = 1.5;
       } else if (kind === 'onion') {
-        // 沿真实外轮廓逐层向内缩进的湿润同心圆鳞叶环！
-        if (dEdge < 9) {
-          rgb = lerpRGB([154, 96, 36], [214, 168, 102], dEdge / 9);
+        if (axisTag === 'y') {
+          // 水平横切：沿真实外轮廓逐层向内缩进的湿润同心圆鳞叶环！
+          if (dEdge < 9) {
+            rgb = lerpRGB([154, 96, 36], [214, 168, 102], dEdge / 9);
+          } else {
+            const ringPeriod = 19.5;
+            const phase = (dEdge - 9) % ringPeriod;
+            const isSeam = phase < 2.4;
+            const layerIdx = Math.floor((dEdge - 9) / ringPeriod);
+            const fleshBase: [number, number, number] =
+              layerIdx % 2 === 0 ? [248, 245, 234] : [238, 233, 214];
+            rgb = isSeam ? [188, 172, 138] : fleshBase;
+            const n = (nFine - 0.5) * 10;
+            rgb = [rgb[0] + n, rgb[1] + n, rgb[2] + n * 0.85];
+            h = Math.sin((phase / ringPeriod) * Math.PI) * 0.95 + nFine * 0.2;
+          }
         } else {
-          const ringPeriod = 19.5;
-          const phase = (dEdge - 9) % ringPeriod;
-          const isSeam = phase < 2.4;
-          const layerIdx = Math.floor((dEdge - 9) / ringPeriod);
-          const fleshBase: [number, number, number] =
-            layerIdx % 2 === 0 ? [248, 245, 234] : [238, 233, 214];
-          rgb = isSeam ? [188, 172, 138] : fleshBase;
-          const n = (nFine - 0.5) * 10;
-          rgb = [rgb[0] + n, rgb[1] + n, rgb[2] + n * 0.85];
-          h = Math.sin((phase / ringPeriod) * Math.PI) * 0.95 + nFine * 0.2;
+          // 垂直纵切：底部木质短缩茎盘 + 拱形套叠肉质鳞叶 + 中心淡翠嫩芽生长点！
+          const uN = dx / maxD;
+          const vN = dy / maxD;
+          if (dEdge < 8) {
+            rgb = lerpRGB([154, 96, 36], [214, 168, 102], dEdge / 8);
+          } else if (vN > 0.58 && Math.abs(uN) < 0.42) {
+            // 底部短缩茎盘（生根座）
+            rgb = lerpRGB([204, 174, 118], [166, 132, 76], nFine * 0.65);
+            h = 0.65 + nFine * 0.3;
+          } else if (Math.abs(uN) < 0.14 && vN < 0.56) {
+            // 中心嫩绿芽芯
+            rgb = lerpRGB([176, 214, 106], [234, 242, 182], Math.abs(uN) / 0.14);
+            h = 0.72 + nFine * 0.2;
+          } else {
+            const archDist = Math.abs(dx) * 1.1 + Math.max(0, -dy) * 0.28;
+            const period = 20.5;
+            const phase = archDist % period;
+            const isSeam = phase < 2.5;
+            rgb = isSeam ? [186, 170, 136] : [247, 244, 232];
+            h = Math.sin((phase / period) * Math.PI) * 0.9 + nFine * 0.2;
+          }
         }
         roughness = 0.16;
         clearcoat = 0.9;
@@ -498,21 +557,23 @@ export function getContourAwareCutFacePBR(
         clearcoat = 0.92;
         normalStrength = 1.9;
       } else if (kind === 'mango') {
-        // 芒果纵切：青橙外皮 -> 丝滑金黄橙熟果肉（细密纵向纤维）-> 中央扁椭圆形淡黄纤维果核
+        // 芒果纵切：青橙外皮 -> 丝滑金黄橙熟果肉（细密纵向纤维）-> 中央扁椭圆形果核凹窝
         const fiber = smoothNoise(x * 0.5, y * 2.4, 14, 773);
         if (dEdge < 7) {
           rgb = lerpRGB([206, 112, 24], [248, 178, 22], dEdge / 7);
         } else {
           rgb = lerpRGB([250, 178, 20], [254, 208, 56], fiber * 0.55 + edgeNorm * 0.35);
         }
-        // 中央扁长淡奶黄芒果核区域
-        const pitDist = Math.hypot(dx / (maxD * 0.32), dy / (maxD * 0.62));
+        const pitDist = Math.hypot(dx / (maxD * 0.34), dy / (maxD * 0.62));
         if (pitDist < 1) {
           const pitEdge = Math.max(0, 1 - pitDist);
           const pitFib = smoothNoise(x * 0.8, y * 3.0, 9, 787);
-          const pitCol = lerpRGB([242, 224, 168], [224, 198, 128], pitFib);
-          rgb = lerpRGB(rgb, pitCol, Math.min(1, pitEdge * 2.4));
-          h += pitEdge * 1.1;
+          const pitCol =
+            variant === 'A'
+              ? lerpRGB([214, 144, 24], [182, 116, 18], pitFib)
+              : lerpRGB([242, 224, 168], [224, 198, 128], pitFib);
+          rgb = lerpRGB(rgb, pitCol, Math.min(1, pitEdge * 2.2));
+          h += variant === 'A' ? -pitEdge * 2.6 : pitEdge * 0.6;
         } else {
           h = fiber * 0.45 + nFine * 0.25;
         }
@@ -550,22 +611,36 @@ export function getContourAwareCutFacePBR(
         clearcoat = 0.9;
         normalStrength = 1.9;
       } else if (kind === 'tomato') {
-        // 西红柿横切：亮红薄皮 + 肥厚粉红肉壁 + 中心肉柱 + 4 室深红透明籽冻腔
-        if (dEdge < 6) {
-          rgb = lerpRGB([176, 18, 16], [228, 42, 34], dEdge / 6);
-        } else if (dEdge < 28 || rCore < 0.24) {
-          rgb = lerpRGB([236, 62, 52], [246, 114, 102], nFine * 0.45 + nMed * 0.3);
-          h = 0.7 + nFine * 0.25;
-        } else {
-          const wall = Math.abs(Math.sin(ang * 2));
-          if (wall < 0.24) {
-            // 十字隔膜肉壁
-            rgb = lerpRGB([236, 68, 56], [246, 126, 112], 1 - wall / 0.24);
-            h = 0.75;
+        if (axisTag === 'y') {
+          // 西红柿横切：亮红薄皮 + 肥厚粉红肉壁 + 中心肉柱 + 4 室深红透明籽冻腔
+          if (dEdge < 6) {
+            rgb = lerpRGB([176, 18, 16], [228, 42, 34], dEdge / 6);
+          } else if (dEdge < 28 || rCore < 0.24) {
+            rgb = lerpRGB([236, 62, 52], [246, 114, 102], nFine * 0.45 + nMed * 0.3);
+            h = 0.7 + nFine * 0.25;
           } else {
-            // 晶亮深红番茄籽冻腔
+            const wall = Math.abs(Math.sin(ang * 2));
+            if (wall < 0.24) {
+              rgb = lerpRGB([236, 68, 56], [246, 126, 112], 1 - wall / 0.24);
+              h = 0.75;
+            } else {
+              const gel = smoothNoise(x, y, 14, 809);
+              rgb = lerpRGB([172, 24, 18], [218, 54, 34], gel * 0.7 + nFine * 0.3);
+              h = -1.1 + gel * 0.6;
+            }
+          }
+        } else {
+          // 西红柿纵切：中轴肥厚胎座肉柱 + 左右两瓣深红水润籽冻腔
+          const uN = dx / maxD;
+          const vN = dy / maxD;
+          if (dEdge < 6) {
+            rgb = lerpRGB([176, 18, 16], [228, 42, 34], dEdge / 6);
+          } else if (dEdge < 24 || Math.abs(uN) < 0.24 || vN < -0.52) {
+            rgb = lerpRGB([236, 64, 54], [248, 126, 112], nFine * 0.5 + (vN < -0.45 ? 0.3 : 0));
+            h = 0.7 + nFine * 0.25;
+          } else {
             const gel = smoothNoise(x, y, 14, 809);
-            rgb = lerpRGB([172, 24, 18], [218, 54, 34], gel * 0.7 + nFine * 0.3);
+            rgb = lerpRGB([170, 22, 16], [220, 56, 34], gel * 0.7 + nFine * 0.3);
             h = -1.1 + gel * 0.6;
           }
         }
@@ -573,18 +648,33 @@ export function getContourAwareCutFacePBR(
         clearcoat = 0.96;
         normalStrength = 2.4;
       } else if (kind === 'carrot') {
-        // 胡萝卜横切：深橙外皮 -> 饱满鲜橙韧皮部（放射微纹）-> 浅橙木质部中心柱
-        const ray = Math.sin(ang * 32) * 0.5 + 0.5;
-        if (dEdge < 7) {
-          rgb = lerpRGB([194, 72, 12], [238, 108, 18], dEdge / 7);
-        } else if (rCore < 0.44) {
-          // 略浅金橙色中心木质部（带微微多边形环线）
-          const cambium = Math.abs(rCore - 0.42) < 0.03 ? 0.35 : 0;
-          rgb = lerpRGB([250, 152, 46], [232, 118, 22], cambium + nFine * 0.22);
-          h = 0.35 + nFine * 0.25;
+        if (axisTag === 'y') {
+          // 胡萝卜横切：深橙外皮 -> 饱满鲜橙韧皮部（放射微纹）-> 浅橙木质部中心柱
+          const ray = Math.sin(ang * 32) * 0.5 + 0.5;
+          if (dEdge < 7) {
+            rgb = lerpRGB([194, 72, 12], [238, 108, 18], dEdge / 7);
+          } else if (rCore < 0.44) {
+            const cambium = Math.abs(rCore - 0.42) < 0.03 ? 0.35 : 0;
+            rgb = lerpRGB([250, 152, 46], [232, 118, 22], cambium + nFine * 0.22);
+            h = 0.35 + nFine * 0.25;
+          } else {
+            rgb = lerpRGB([242, 102, 14], [250, 128, 28], ray * 0.35 + nFine * 0.35);
+            h = 0.55 + ray * 0.22;
+          }
         } else {
-          rgb = lerpRGB([242, 102, 14], [250, 128, 28], ray * 0.35 + nFine * 0.35);
-          h = 0.55 + ray * 0.22;
+          // 胡萝卜纵切：贯通根尖的浅金橙木质部中柱 + 外侧形成层分界线 + 深橙韧皮部
+          const uN = Math.abs(dx) / Math.max(24, maxD);
+          const streak = smoothNoise(x * 2.2, y * 0.4, 12, 821);
+          if (dEdge < 7) {
+            rgb = lerpRGB([194, 72, 12], [238, 108, 18], dEdge / 7);
+          } else if (edgeNorm > 0.54) {
+            const cambium = edgeNorm < 0.6 ? 0.38 : 0;
+            rgb = lerpRGB([252, 166, 56], [232, 120, 22], cambium + streak * 0.24);
+            h = 0.35 + streak * 0.25;
+          } else {
+            rgb = lerpRGB([242, 98, 12], [250, 130, 30], streak * 0.45 + (1 - uN * 0.2) * 0.2);
+            h = 0.58 + streak * 0.2;
+          }
         }
         roughness = 0.24;
         clearcoat = 0.74;
@@ -799,6 +889,290 @@ export function getContourAwareCutFacePBR(
         roughness = 0.78;
         clearcoat = 0.06;
         normalStrength = 2.3;
+      } else if (kind === 'salmon') {
+        // 三文鱼矢状面生物解剖：银蓝鳞皮缘 -> 橘红 W 形肌节鱼肉（白色肌隔）-> 头部鲜红鳃腔 + 脊柱线 + 银白鱼鳔腔！
+        const uNorm = x / size; // 0 = 鱼头端(左), 1 = 尾鳍端(右)
+        const vNorm = y / size; // 0 = 背部(上), 1 = 腹部(下)
+        if (dEdge < 6) {
+          rgb = lerpRGB([74, 102, 118], [214, 198, 192], dEdge / 6);
+        } else if (uNorm < 0.27 && vNorm > 0.36 && vNorm < 0.72) {
+          // 头部鲜红羽毛状鳃弓腔
+          const gillArch = Math.sin(uNorm * 88 + vNorm * 14) * 0.5 + 0.5;
+          rgb = lerpRGB([154, 18, 28], [228, 52, 62], gillArch * 0.75 + nFine * 0.25);
+          h = gillArch * 0.85 - 0.5;
+        } else if (uNorm > 0.31 && uNorm < 0.62 && vNorm > 0.44 && vNorm < 0.61) {
+          // 上腹部银白珍珠光泽气囊鱼鳔腔
+          const distBladder = Math.hypot((uNorm - 0.465) / 0.155, (vNorm - 0.525) / 0.085);
+          if (distBladder < 1) {
+            const dome = Math.sqrt(Math.max(0, 1 - distBladder * distBladder));
+            rgb = lerpRGB([206, 224, 236], [248, 252, 255], dome * 0.85);
+            h = dome * 1.4;
+          } else {
+            rgb = lerpRGB([236, 112, 68], [250, 148, 102], nFine * 0.5);
+          }
+        } else {
+          // 典型硬骨鱼 W 形肌节鱼肉与雪白脂肪肌隔纹（富含天然虾青素橘红）
+          const myomere = Math.sin(x * 0.19 - Math.abs(y - corePy) * 0.24 + nMed * 2.2);
+          const isSeptum = myomere > 0.76;
+          rgb = isSeptum
+            ? lerpRGB([252, 236, 222], [246, 212, 192], nFine * 0.5)
+            : lerpRGB([232, 96, 52], [248, 134, 84], nFine * 0.55 + nMed * 0.35);
+          // 沿脊柱中轴的白骨脊柱带
+          if (uNorm > 0.22 && uNorm < 0.88 && Math.abs(vNorm - 0.42) < 0.028) {
+            rgb = lerpRGB(rgb, [248, 246, 238], 0.88);
+            h = 1.25;
+          } else {
+            h = isSeptum ? 0.6 : 0.25 + nFine * 0.25;
+          }
+        }
+        roughness = 0.16;
+        clearcoat = 0.88;
+        normalStrength = 2.2;
+      } else if (kind === 'garlic') {
+        // 大蒜横切复合鳞茎：纸白蒜皮 -> 中心木质蒜薹轴 -> 7 瓣辐射排列的玉白饱满蒜瓣（瓣间清晰白膜）
+        if (dEdge < 8) {
+          rgb = lerpRGB([224, 214, 198], [248, 244, 236], dEdge / 8);
+        } else if (rCore < 0.16) {
+          // 中心木质蒜薹花茎轴
+          rgb = lerpRGB([212, 196, 154], [238, 226, 186], nFine * 0.5);
+          h = 0.85;
+        } else {
+          const cloveWave = Math.abs(Math.sin(ang * 3.5));
+          if (cloveWave < 0.095) {
+            // 蒜瓣之间的淡紫/米白纸质隔膜
+            rgb = lerpRGB([196, 178, 166], [236, 228, 214], cloveWave / 0.095);
+            h = -0.9;
+          } else {
+            // 玉白微黄多汁蒜瓣切面（每瓣中央带微小淡绿蒜芯芽眼）
+            const lobePhase = (ang * 3.5) % Math.PI;
+            const lobeCenter = Math.abs(Math.cos(lobePhase));
+            const isGerm = rCore > 0.42 && rCore < 0.62 && lobeCenter < 0.16;
+            rgb = isGerm
+              ? lerpRGB([214, 232, 168], [246, 244, 214], lobeCenter / 0.16)
+              : lerpRGB([246, 242, 214], [253, 250, 234], nFine * 0.5 + edgeNorm * 0.3);
+            h = 0.55 + nFine * 0.25;
+          }
+        }
+        roughness = 0.18;
+        clearcoat = 0.82;
+        normalStrength = 2.3;
+      } else if (kind === 'corn') {
+        // 甜玉米横切：中心雪白海绵髓心 -> 淡褐木质穗轴环 -> 外圈 14 粒金黄饱满玉米颖果（含淡黄胚芽）
+        if (rCore < 0.26) {
+          const pith = fbm2(x, y, 12, 839);
+          rgb = lerpRGB([248, 244, 232], [234, 224, 198], pith * 0.7);
+          h = pith * 0.4 - 0.3;
+        } else if (rCore < 0.44) {
+          // 致密木质玉米芯环
+          rgb = lerpRGB([224, 196, 146], [242, 222, 174], nFine * 0.6);
+          h = 0.65;
+        } else {
+          // 14 排辐射状金黄甜玉米粒
+          const kWave = Math.abs(Math.sin(ang * 7));
+          if (kWave < 0.11) {
+            rgb = lerpRGB([176, 122, 26], [232, 178, 42], kWave / 0.11);
+            h = -0.8;
+          } else {
+            const isGerm = rCore < 0.64;
+            rgb = isGerm
+              ? lerpRGB([254, 242, 172], [250, 216, 78], (rCore - 0.44) / 0.2)
+              : lerpRGB([248, 198, 28], [255, 226, 72], nFine * 0.55 + 0.25);
+            h = 0.75 + nFine * 0.25;
+          }
+        }
+        roughness = 0.22;
+        clearcoat = 0.78;
+        normalStrength = 2.4;
+      } else if (kind === 'banana') {
+        // 香蕉横/纵切：嫩黄外皮 -> 淡白海绵内皮 -> 奶白粉糯香蕉果肉 + 典型三心皮放射星纹与退化小胚珠
+        if (dEdge < 10) {
+          rgb = lerpRGB([232, 192, 28], [248, 236, 168], dEdge / 10);
+        } else if (dEdge < 18) {
+          rgb = lerpRGB([248, 242, 212], [252, 246, 214], (dEdge - 10) / 8);
+        } else {
+          const starch = fbm2(x, y, 18, 853);
+          rgb = lerpRGB([252, 244, 198], [244, 232, 172], starch * 0.55 + nFine * 0.25);
+          // 单子叶三心皮 Y 形淡褐缝线
+          if (rCore < 0.46) {
+            const tri = Math.abs(Math.sin(ang * 1.5));
+            if (tri < 0.085) {
+              rgb = lerpRGB(rgb, [196, 168, 108], 0.58 * (1 - rCore / 0.46));
+              h -= 0.65;
+            }
+          }
+          h += starch * 0.35;
+        }
+        roughness = 0.38;
+        clearcoat = 0.35;
+        normalStrength = 1.65;
+      } else if (kind === 'grape') {
+        // 紫葡萄剖切：带果粉深紫红薄皮 -> 晶莹半透明翠绿琥珀浆果果肉 -> 中央水润籽室
+        if (dEdge < 8) {
+          rgb = lerpRGB([74, 24, 96], [136, 68, 142], dEdge / 8);
+        } else if (dEdge < 16) {
+          rgb = lerpRGB([164, 188, 128], [198, 224, 148], (dEdge - 8) / 8);
+        } else {
+          const pulp = fbm2(x, y, 20, 863);
+          rgb = lerpRGB([194, 224, 142], [228, 242, 188], pulp * 0.55 + Math.max(0, 1 - rCore * 1.1) * 0.35);
+          h = pulp * 0.35 + nFine * 0.2;
+        }
+        roughness = 0.09;
+        clearcoat = 0.98;
+        normalStrength = 1.5;
+      } else if (kind === 'broccoli') {
+        // 西兰花纵切：底部浅翡翠肉质花茎 -> 树枝状分叉维管束 -> 顶部墨绿密集花蕾冠
+        const vNorm = y / size;
+        if (vNorm < 0.42) {
+          // 顶部密密麻麻未开放小绿花蕾
+          const bud = smoothNoise(x, y, 7, 877);
+          rgb = lerpRGB([28, 92, 34], [84, 156, 56], bud * 0.72 + nFine * 0.28);
+          h = bud * 1.2;
+        } else if (dEdge < 8) {
+          rgb = lerpRGB([56, 126, 46], [156, 208, 114], dEdge / 8);
+        } else {
+          // 浅玉绿清脆花茎与分叉维管纤维丝
+          const stemFib = smoothNoise(x * 2.4, y * 0.5, 11, 881);
+          rgb = lerpRGB([192, 228, 146], [232, 246, 198], stemFib * 0.6 + edgeNorm * 0.3);
+          h = stemFib * 0.65;
+        }
+        roughness = 0.28;
+        clearcoat = 0.52;
+        normalStrength = 2.1;
+      } else if (kind === 'bok_choy') {
+        // 小白菜纵切：底座白玉短缩茎盘 -> 层层抱合翡翠白柄 -> 中心鹅黄嫩绿菜心生长点
+        const uNorm = Math.abs(dx) / Math.max(24, maxD);
+        const layerWave = Math.abs(Math.sin(uNorm * 16 + nMed * 1.6));
+        if (dEdge < 7) {
+          rgb = lerpRGB([32, 118, 44], [148, 206, 112], dEdge / 7);
+        } else if (uNorm < 0.22) {
+          rgb = lerpRGB([214, 238, 126], [244, 250, 212], uNorm / 0.22);
+          h = 0.75;
+        } else {
+          const isSeam = layerWave < 0.14;
+          rgb = isSeam ? [154, 196, 118] : lerpRGB([236, 248, 228], [202, 234, 178], nFine * 0.5);
+          h = isSeam ? -0.6 : 0.55;
+        }
+        roughness = 0.18;
+        clearcoat = 0.85;
+        normalStrength = 2.0;
+      } else if (kind === 'steak') {
+        // 牛排肌理纵切：鲜红富含肌红蛋白骨骼肌纤维束 + 细腻雪白肌间脂大理石雪花纹
+        const fascicle = smoothNoise(x * 1.8, y * 0.6, 12, 887);
+        const marble = Math.abs(fbm2(x, y, 26, 907) - 0.52);
+        if (dEdge < 8) {
+          rgb = lerpRGB([134, 24, 24], [186, 36, 36], dEdge / 8);
+        } else if (marble < 0.042) {
+          rgb = lerpRGB([250, 242, 226], [238, 218, 198], marble / 0.042);
+          h = 0.8;
+        } else {
+          rgb = lerpRGB([152, 22, 24], [206, 44, 44], fascicle * 0.65 + nFine * 0.35);
+          h = fascicle * 0.55 + nFine * 0.25;
+        }
+        roughness = 0.2;
+        clearcoat = 0.84;
+        normalStrength = 2.1;
+      } else if (kind === 'cupcake') {
+        // 纸杯蛋糕纵切：顶部粉红奶油霜 + 松软鹅黄金蛋糕胚 + 中心惊喜红莓果酱夹心
+        const vNorm = y / size;
+        if (vNorm < 0.38) {
+          const swirl = smoothNoise(x, y * 2.0, 14, 911);
+          rgb = lerpRGB([246, 152, 174], [254, 212, 224], swirl * 0.65 + nFine * 0.35);
+          h = swirl * 0.7;
+          roughness = 0.36;
+          clearcoat = 0.34;
+        } else if (Math.hypot(dx / (maxD * 0.28), (y - corePy * 1.05) / (maxD * 0.24)) < 1) {
+          rgb = lerpRGB([188, 24, 52], [232, 54, 82], nFine * 0.5);
+          h = -0.35;
+          roughness = 0.14;
+          clearcoat = 0.92;
+        } else {
+          const sponge = fbm2(x, y, 14, 919);
+          rgb = lerpRGB([242, 206, 126], [252, 232, 168], sponge * 0.65 + nFine * 0.35);
+          h = sponge * 0.55;
+          roughness = 0.8;
+          clearcoat = 0.05;
+        }
+        normalStrength = 2.2;
+      } else if (kind === 'donut') {
+        // 甜甜圈纵切：顶部深巧克力镜面糖衣 -> 金黄焦香微脆壳 -> 内部雪白蓬松发酵圈芯
+        const vNorm = y / size;
+        if (dEdge < 9 && vNorm < 0.48) {
+          rgb = lerpRGB([68, 32, 14], [116, 58, 24], dEdge / 9);
+        } else if (dEdge < 11) {
+          rgb = lerpRGB([188, 118, 38], [238, 192, 108], dEdge / 11);
+        } else {
+          const crumb = fbm2(x, y, 14, 929);
+          rgb = lerpRGB([246, 224, 162], [254, 244, 204], crumb * 0.65 + nFine * 0.35);
+          h = crumb * 0.55;
+        }
+        roughness = 0.76;
+        clearcoat = 0.08;
+        normalStrength = 2.2;
+      } else if (kind === 'chocolate_cake') {
+        // 巧克力蛋糕纵切：3 层深可可海绵胚 + 2 条丝滑黑巧甘纳许夹心条带
+        const vNorm = y / size;
+        const isGanache =
+          dEdge < 9 || Math.abs(vNorm - 0.38) < 0.045 || Math.abs(vNorm - 0.66) < 0.045;
+        if (isGanache) {
+          rgb = lerpRGB([52, 22, 10], [88, 42, 18], nFine * 0.5);
+          h = 0.65;
+          roughness = 0.24;
+          clearcoat = 0.68;
+        } else {
+          const cocoa = fbm2(x, y, 14, 937);
+          rgb = lerpRGB([96, 48, 22], [134, 72, 34], cocoa * 0.65 + nFine * 0.35);
+          h = cocoa * 0.5;
+          roughness = 0.82;
+          clearcoat = 0.05;
+        }
+        normalStrength = 2.2;
+      } else if (kind === 'carrot_cake') {
+        // 胡萝卜蛋糕纵切：顶部雪白奶酪糖霜 + 肉桂浅棕湿润蛋糕芯（后续叠加亮橙胡萝卜碎与核桃仁）
+        const vNorm = y / size;
+        if (vNorm < 0.26 || Math.abs(vNorm - 0.58) < 0.04) {
+          rgb = lerpRGB([248, 242, 224], [255, 252, 242], nFine * 0.5);
+          h = 0.6;
+        } else {
+          const spice = fbm2(x, y, 14, 941);
+          rgb = lerpRGB([176, 104, 42], [212, 138, 66], spice * 0.65 + nFine * 0.35);
+          h = spice * 0.55;
+        }
+        roughness = 0.78;
+        clearcoat = 0.06;
+        normalStrength = 2.3;
+      } else if (kind === 'strawberry_cake') {
+        // 草莓奶油蛋糕纵切：白奶油夹层 + 蓬松金黄戚风海绵 + 鲜红草莓切片带
+        const vNorm = y / size;
+        if (vNorm < 0.24 || Math.abs(vNorm - 0.52) < 0.07) {
+          rgb = lerpRGB([250, 246, 238], [255, 253, 248], nFine * 0.45);
+          h = 0.5;
+        } else {
+          const sponge = fbm2(x, y, 15, 947);
+          rgb = lerpRGB([244, 212, 136], [253, 234, 174], sponge * 0.65 + nFine * 0.35);
+          h = sponge * 0.55;
+        }
+        roughness = 0.72;
+        clearcoat = 0.1;
+        normalStrength = 2.1;
+      } else if (kind === 'berry_tart') {
+        // 树莓水果挞纵切：底与侧缘金黄酥脆饼干挞壳 + 中层香滑鹅黄蛋奶卡仕达 + 顶层红宝石树莓群
+        const vNorm = y / size;
+        if (vNorm < 0.48) {
+          const berry = smoothNoise(x, y, 10, 953);
+          rgb = lerpRGB([154, 14, 46], [224, 38, 76], berry * 0.72 + nFine * 0.28);
+          h = berry * 1.1;
+        } else if (dEdge < 15 || vNorm > 0.84) {
+          const crust = fbm2(x, y, 12, 967);
+          rgb = lerpRGB([188, 124, 42], [226, 168, 78], crust * 0.65 + nFine * 0.35);
+          h = crust * 0.6;
+        } else {
+          const custard = fbm2(x, y, 22, 971);
+          rgb = lerpRGB([248, 224, 144], [254, 238, 176], custard * 0.55 + nFine * 0.25);
+          h = custard * 0.35;
+        }
+        roughness = 0.38;
+        clearcoat = 0.44;
+        normalStrength = 2.1;
       } else if (kind === 'burger_bun') {
         // 汉堡面包：沿真实圆顶轮廓的焦糖金黄薄烤皮 + 内部奶白温润发酵云朵面包心
         if (dEdge < 9) {
@@ -840,16 +1214,30 @@ export function getContourAwareCutFacePBR(
   ctx.putImageData(img, 0, 0);
   aCtx.putImageData(aImg, 0, 0);
 
-  // 叠加高精细节特征（苹果维管束、猕猴桃籽环、火龙果黑芝麻籽、番茄/甜椒/黄瓜/茄子/南瓜籽、石榴晶粒、面包气孔）
+  // 叠加高精细节特征（苹果维管束/纵切籽、三文鱼骨刺、猕猴桃籽环、火龙果黑芝麻籽、香蕉退化籽、葡萄籽、蛋糕夹心与面包气孔）
   if (kind === 'apple' || kind === 'green_apple') {
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2;
-      const vx = corePx + Math.cos(a) * maxD * 0.52;
-      const vy = corePy + Math.sin(a) * maxD * 0.52;
-      ctx.fillStyle = 'rgba(134, 162, 74, 0.55)';
-      ctx.beginPath();
-      ctx.arc(vx, vy, 4.5, 0, Math.PI * 2);
-      ctx.fill();
+    if (axisTag === 'y') {
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        const vx = corePx + Math.cos(a) * maxD * 0.52;
+        const vy = corePy + Math.sin(a) * maxD * 0.52;
+        ctx.fillStyle = 'rgba(134, 162, 74, 0.55)';
+        ctx.beginPath();
+        ctx.arc(vx, vy, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // 垂直纵切：两瓣心皮室中对称嵌着两颗油亮深棕水滴形苹果籽
+      for (const [ox, oy, rot] of [[-14, 4, -0.22], [14, 4, 0.22]] as const) {
+        ctx.fillStyle = '#4B230B';
+        ctx.beginPath();
+        ctx.ellipse(corePx + ox, corePy + oy, 6.2, 11.2, rot, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.46)';
+        ctx.beginPath();
+        ctx.arc(corePx + ox - 2, corePy + oy - 3, 2.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   } else if (kind === 'kiwi') {
     for (let i = 0; i < 46; i++) {
@@ -1116,24 +1504,34 @@ export function getContourAwareCutFacePBR(
         }
       }
     }
-  } else if (kind === 'burger_bun' || kind === 'bagel' || kind === 'brioche') {
-    // 汉堡面包 / 贝果 / 辫子黄油面包细密松软发酵气孔（大量小而匀的云朵微孔）
-    const isBrioche = kind === 'brioche';
-    for (let k = 0; k < 240; k++) {
+  } else if (
+    kind === 'burger_bun' ||
+    kind === 'bagel' ||
+    kind === 'brioche' ||
+    kind === 'donut' ||
+    kind === 'cupcake' ||
+    kind === 'chocolate_cake' ||
+    kind === 'strawberry_cake'
+  ) {
+    // 面包 / 蛋糕松软发酵细密气孔（大量小而匀的云朵微孔）
+    const isBrioche = kind === 'brioche' || kind === 'cupcake' || kind === 'donut';
+    const isDark = kind === 'chocolate_cake';
+    for (let k = 0; k < 220; k++) {
       const a = k * 2.39996;
       const r = 6 + Math.sqrt(k) * (maxD * 0.068);
       const px = Math.round(corePx + Math.cos(a) * r);
       const py = Math.round(corePy + Math.sin(a) * r);
       if (px < 10 || px >= size - 10 || py < 10 || py >= size - 10) continue;
       if (field && field.distToEdge[py * size + px] < 16) continue;
+      if ((kind === 'cupcake' || kind === 'strawberry_cake') && py < size * 0.36) continue;
 
-      const rx = 2.2 + fastHash(k, 1, 967) * (isBrioche ? 6.4 : 5.2);
-      const ry = 2.0 + fastHash(k, 2, 967) * (isBrioche ? 5.2 : 4.4);
+      const rx = 2.2 + fastHash(k, 1, 967) * (isBrioche ? 6.0 : 5.0);
+      const ry = 2.0 + fastHash(k, 2, 967) * (isBrioche ? 4.8 : 4.2);
       const rot = a + fastHash(k, 5, 967);
 
       const cg = ctx.createRadialGradient(px, py, 0.5, px, py, Math.max(rx, ry));
-      cg.addColorStop(0, isBrioche ? 'rgba(186, 138, 48, 0.56)' : 'rgba(176, 138, 86, 0.58)');
-      cg.addColorStop(0.7, isBrioche ? 'rgba(224, 182, 86, 0.28)' : 'rgba(210, 178, 126, 0.28)');
+      cg.addColorStop(0, isDark ? 'rgba(42, 18, 8, 0.62)' : isBrioche ? 'rgba(186, 138, 48, 0.52)' : 'rgba(176, 138, 86, 0.54)');
+      cg.addColorStop(0.7, isDark ? 'rgba(72, 34, 16, 0.28)' : 'rgba(218, 182, 118, 0.24)');
       cg.addColorStop(1, 'rgba(244, 228, 196, 0.0)');
       ctx.fillStyle = cg;
       ctx.beginPath();
@@ -1149,10 +1547,78 @@ export function getContourAwareCutFacePBR(
           if (nx < 0 || nx >= size) continue;
           const d = Math.hypot(dx / rx, dy / ry);
           if (d < 1) {
-            hBuf[ny * size + nx] -= (1 - d * d) * 1.4;
+            hBuf[ny * size + nx] -= (1 - d * d) * 1.3;
           }
         }
       }
+    }
+    if (kind === 'strawberry_cake') {
+      // 奶油夹层内鲜红切半草莓切片
+      for (let i = 0; i < 4; i++) {
+        const sx = size * (0.28 + i * 0.145);
+        const sy = size * 0.52;
+        ctx.fillStyle = '#E11D48';
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, 22, 15, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFE4E6';
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, 10, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (kind === 'carrot_cake') {
+    // 胡萝卜蛋糕切面：亮橙胡萝卜细丝碎与烤香核桃碎粒
+    for (let k = 0; k < 140; k++) {
+      const a = k * 2.39996;
+      const r = 10 + Math.sqrt(k) * (maxD * 0.072);
+      const px = Math.round(corePx + Math.cos(a) * r);
+      const py = Math.round(corePy + Math.sin(a) * r);
+      if (px < 14 || px >= size - 14 || py < size * 0.28 || py >= size - 14) continue;
+      if (field && field.distToEdge[py * size + px] < 16) continue;
+      ctx.fillStyle = k % 3 === 0 ? '#92400E' : '#F97316';
+      ctx.beginPath();
+      ctx.ellipse(px, py, k % 3 === 0 ? 5.2 : 8.5, k % 3 === 0 ? 4.2 : 2.6, a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (kind === 'salmon') {
+    // 三文鱼矢状面：白色分节脊柱骨刺（向背腹展开的精细鱼肋刺）与鲜红鳃丝细线
+    ctx.strokeStyle = 'rgba(252, 250, 242, 0.92)';
+    ctx.lineWidth = 2.6;
+    for (let i = 0; i < 16; i++) {
+      const sx = size * (0.24 + i * 0.041);
+      const sy = size * 0.42;
+      const ribLen = 28 + Math.sin((i / 15) * Math.PI) * 34;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + 12, sy - ribLen * 0.58);
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + 14, sy + ribLen * 0.72);
+      ctx.stroke();
+    }
+  } else if (kind === 'banana') {
+    // 单子叶三心皮香蕉中央微小深褐退化胚珠小点（解释为何栽培香蕉无硬核）
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 3) * ((Math.PI * 2) / 3) + 0.35;
+      const rad = maxD * (0.14 + (i % 3) * 0.085);
+      const sx = corePx + Math.cos(a) * rad;
+      const sy = corePy + Math.sin(a) * rad;
+      ctx.fillStyle = 'rgba(92, 62, 28, 0.62)';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (kind === 'grape') {
+    // 真浆果紫葡萄中心两颗晶亮深棕水滴葡萄籽
+    for (const [ox, oy, rot] of [[-12, 3, -0.22], [12, -2, 0.2]] as const) {
+      ctx.fillStyle = '#5C3418';
+      ctx.beginPath();
+      ctx.ellipse(corePx + ox, corePy + oy, 6.5, 11.5, rot, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.48)';
+      ctx.beginPath();
+      ctx.arc(corePx + ox - 2, corePy + oy - 3, 2.0, 0, Math.PI * 2);
+      ctx.fill();
     }
   } else if (kind === 'pear') {
     // 雪梨正中两颗深棕水滴形梨籽与淡褐果室轮廓
@@ -1184,9 +1650,9 @@ export function getContourAwareCutFacePBR(
   // 将最厚实中心换算回世界切平面坐标 (coreU, coreV)
   const coreU = slice ? slice.minU + (corePx / (size - 1)) * slice.widthU : 0;
   const coreV = slice
-    ? slice.axis === 'x'
-      ? slice.maxV - (corePy / (size - 1)) * slice.heightV
-      : slice.minV + (corePy / (size - 1)) * slice.heightV
+    ? slice.axis === 'y'
+      ? slice.minV + (corePy / (size - 1)) * slice.heightV
+      : slice.maxV - (corePy / (size - 1)) * slice.heightV
     : 0;
   const coreRadiusWorld = slice
     ? (maxD / (size - 1)) * Math.min(slice.widthU, slice.heightV)
@@ -1207,9 +1673,9 @@ export function getContourAwareCutFacePBR(
 }
 
 /**
- * 真实有机木质果核 PBR（牛油果木质纤维核 / 荔枝温润深棕核 / 水蜜桃凹凸深沟木质桃核），彻底告别反光塑料球感！
+ * 真实有机木质果核 PBR（牛油果木质纤维核 / 荔枝温润深棕核 / 水蜜桃凹凸深沟木质桃核 / 芒果扁纤维木核），彻底告别反光塑料球感！
  */
-export function createOrganicPitPBR(kind: 'avocado' | 'lychee' | 'peach'): OrganicPitPBR {
+export function createOrganicPitPBR(kind: 'avocado' | 'lychee' | 'peach' | 'mango'): OrganicPitPBR {
   const hit = pitCache.get(kind);
   if (hit) return hit;
 
@@ -1226,8 +1692,8 @@ export function createOrganicPitPBR(kind: 'avocado' | 'lychee' | 'peach'): Organ
       const idx = y * size + x;
       const pi = idx * 4;
       // 纵向植物纤维 + 微妙斑驳有机种皮纹理
-      const streak = smoothNoise(x * 2.8, y * 0.5, 10, kind === 'avocado' ? 701 : kind === 'peach' ? 743 : 733);
-      const blotch = fbm2(x, y, 28, kind === 'avocado' ? 719 : kind === 'peach' ? 757 : 751);
+      const streak = smoothNoise(x * 2.8, y * 0.5, 10, kind === 'avocado' ? 701 : kind === 'peach' ? 743 : kind === 'mango' ? 769 : 733);
+      const blotch = fbm2(x, y, 28, kind === 'avocado' ? 719 : kind === 'peach' ? 757 : kind === 'mango' ? 773 : 751);
       const fine = fbm2(x, y, 6, 761);
       let h = streak * 0.5 + blotch * 0.3 + fine * 0.2;
 
@@ -1239,6 +1705,16 @@ export function createOrganicPitPBR(kind: 'avocado' | 'lychee' | 'peach'): Organ
         const r = 92 + ridge * 64 + blotch * 22;
         const g = 34 + ridge * 32 + blotch * 14;
         const b = 22 + ridge * 18 + blotch * 10;
+        img.data[pi] = Math.max(0, Math.min(255, Math.round(r)));
+        img.data[pi + 1] = Math.max(0, Math.min(255, Math.round(g)));
+        img.data[pi + 2] = Math.max(0, Math.min(255, Math.round(b)));
+      } else if (kind === 'mango') {
+        // 真实芒果核：浅米黄带密集纵向粗糙植物毛纤维的扁肾形木质内果皮
+        const fiber = smoothNoise(x * 3.6, y * 0.35, 8, 787);
+        h = fiber * 1.15 + fine * 0.35;
+        const r = 212 + fiber * 30 + (blotch - 0.5) * 20;
+        const g = 184 + fiber * 28 + (blotch - 0.5) * 18;
+        const b = 122 + fiber * 24 + (blotch - 0.5) * 16;
         img.data[pi] = Math.max(0, Math.min(255, Math.round(r)));
         img.data[pi + 1] = Math.max(0, Math.min(255, Math.round(g)));
         img.data[pi + 2] = Math.max(0, Math.min(255, Math.round(b)));
@@ -1271,12 +1747,12 @@ export function createOrganicPitPBR(kind: 'avocado' | 'lychee' | 'peach'): Organ
   albedo.wrapT = THREE.RepeatWrapping;
   albedo.anisotropy = 8;
 
-  const normal = heightToNormal(hBuf, size, kind === 'peach' ? 3.2 : kind === 'avocado' ? 2.4 : 1.1);
+  const normal = heightToNormal(hBuf, size, kind === 'peach' ? 3.2 : kind === 'mango' ? 2.8 : kind === 'avocado' ? 2.4 : 1.1);
   const res: OrganicPitPBR = {
     albedo,
     normal,
-    roughness: kind === 'peach' ? 0.72 : kind === 'avocado' ? 0.68 : 0.24,
-    clearcoat: kind === 'peach' ? 0.12 : kind === 'avocado' ? 0.14 : 0.72,
+    roughness: kind === 'peach' || kind === 'mango' ? 0.78 : kind === 'avocado' ? 0.68 : 0.24,
+    clearcoat: kind === 'peach' || kind === 'mango' ? 0.08 : kind === 'avocado' ? 0.14 : 0.72,
   };
   pitCache.set(kind, res);
   return res;

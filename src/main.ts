@@ -11,6 +11,7 @@ import {
   ItemId,
 } from './data/itemsCatalog';
 import { LanguageId, MULTILINGUAL_LEXICON, ZH_ITEM_INTROS } from './data/languages';
+import { getFoodAnatomyProfile } from './data/foodAnatomy';
 import { getRealScanModelConfig, isRealScanItem } from './data/realScanItems';
 import {
   CATEGORY_META,
@@ -80,6 +81,7 @@ class EarlyEduApp {
   private immersiveMode = false;
   private sheetOpen = false;
   private showLabels = true;
+  private userAutoSpin = false;
   private stopDialectRecFn: (() => Promise<boolean>) | null = null;
   private quizAnswers = new Map<string, number>();
 
@@ -143,6 +145,18 @@ class EarlyEduApp {
   private peelFillEl = byId<HTMLDivElement>('peel-fill');
   private stageStepperEl = byId<HTMLElement>('stage-stepper');
   private eggVarietyGroupEl = byId<HTMLDivElement>('egg-variety-group');
+  private cutAxisGroupEl = byId<HTMLDivElement>('cut-axis-group');
+  private autoSpinBtnEl = byId<HTMLButtonElement>('btn-autospin');
+  private dissectScrubberEl = byId<HTMLDivElement>('dissect-scrubber');
+  private dissectRangeEl = byId<HTMLInputElement>('dissect-range');
+  private dissectPctEl = byId<HTMLSpanElement>('dissect-pct');
+  private anatomyCardEl = byId<HTMLElement>('anatomy-card');
+  private anatomyTaxonomyEl = byId<HTMLSpanElement>('anatomy-taxonomy');
+  private anatomyHighlightEl = byId<HTMLSpanElement>('anatomy-highlight');
+  private anatomyOrganEl = byId<HTMLParagraphElement>('anatomy-organ');
+  private anatomyLayersEl = byId<HTMLDivElement>('anatomy-layers');
+  private anatomyInquiryEl = byId<HTMLParagraphElement>('anatomy-inquiry');
+  private anatomyDualTipEl = byId<HTMLParagraphElement>('anatomy-dual-tip');
 
   private tvDockEl = byId<HTMLDivElement>('tv-dock');
   private tvHintEl = byId<HTMLSpanElement>('tv-hint-text');
@@ -638,6 +652,7 @@ class EarlyEduApp {
       },
       onHotspotsUpdate: (hs: GenericHotspot[]) => this.updateHotspotsDOM(hs),
       onLoadingChange: (loading, errorMessage) => this.setStageLoadingState(loading, errorMessage),
+      onDissectChange: () => this.syncDissectUI(),
     });
     this.realScanCache.set(itemId, scene);
     return scene;
@@ -663,6 +678,7 @@ class EarlyEduApp {
       this.dailyScene = target;
       target?.setActive(true);
     }
+    this.syncDissectUI();
   }
 
   private performActivePrimaryAction(): void {
@@ -678,9 +694,12 @@ class EarlyEduApp {
 
   private resetActiveScene(): void {
     this.viewState.selectedPart = ITEM_OVERVIEW_ID;
+    this.userAutoSpin = false;
+    this.runtime?.setAutoSpin(false);
     if (this.currentItemId === 'egg') this.eggScene?.reset();
     else if (this.realScanScene) this.realScanScene.reset();
     else this.dailyScene?.reset();
+    this.syncDissectUI();
     this.renderState();
   }
 
@@ -1074,6 +1093,47 @@ class EarlyEduApp {
           b.setAttribute('aria-pressed', String(active));
         });
         this.audio.playSelect();
+      });
+    });
+
+    // 纵切 / 横切 双切面方向实时切换
+    document.querySelectorAll<HTMLButtonElement>('[data-cut-axis]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const axis = btn.dataset.cutAxis as 'x' | 'y';
+        this.realScanScene?.setCutAxis(axis);
+        this.syncDissectUI();
+      });
+    });
+
+    // 360° 慢速自转展示开关（全站 130 种 3D 实物通用）
+    this.autoSpinBtnEl.addEventListener('click', () => {
+      this.userAutoSpin = !this.userAutoSpin;
+      this.runtime?.setAutoSpin(this.userAutoSpin, 1.35);
+      this.syncDissectUI();
+      this.audio.playSelect();
+    });
+
+    // 3D 连续拆解滑块（0% 完整 → 50% 切开剖面 → 100% 3D 生物核心立体拆出）
+    this.dissectRangeEl.addEventListener('input', () => {
+      const pct = Number(this.dissectRangeEl.value);
+      this.realScanScene?.setDissectLevel(pct / 100, true);
+    });
+
+    // 3D 拆解三档快捷按钮（完整 / 切开剖面 / 立体拆解）
+    document.querySelectorAll<HTMLButtonElement>('[data-dissect-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pct = Number(btn.dataset.dissectPreset);
+        const stageIdx = pct === 0 ? 0 : pct === 50 ? 1 : 2;
+        if (this.realScanScene) {
+          const item = this.getItem();
+          if (stageIdx === 0) {
+            this.viewState.selectedPart = ITEM_OVERVIEW_ID;
+          } else {
+            this.viewState.selectedPart = item.parts[Math.min(stageIdx, item.parts.length - 1)].id;
+          }
+          this.realScanScene.jumpToStage(stageIdx, true);
+          this.syncDissectUI();
+        }
       });
     });
 
@@ -1508,6 +1568,7 @@ class EarlyEduApp {
     }
 
     this.renderQuizzes();
+    this.renderAnatomyCard();
   }
 
   private renderQuizzes(): void {
@@ -1595,7 +1656,7 @@ class EarlyEduApp {
     } else if (state.stageIndex === 4) {
       this.primaryCtaEl.textContent = state.isSplitOpen ? `合上${item.name}` : `展开${item.name}剖面`;
     } else if (scanCfg && scanCfg.splitAxis !== 'none' && isLastStage) {
-      this.primaryCtaEl.textContent = state.isSplitOpen ? `合上${item.name}` : `再切开${item.name}`;
+      this.primaryCtaEl.textContent = state.isSplitOpen ? `合拢${item.name}` : `再拆解${item.name}`;
     } else {
       this.primaryCtaEl.textContent = inst.actionLabel;
     }
@@ -1646,7 +1707,98 @@ class EarlyEduApp {
       btn.setAttribute('aria-selected', String(active));
     });
 
+    this.syncDissectUI();
+    this.renderAnatomyCard();
     this.renderLanguageCard();
+  }
+
+  /** 同步 3D 舞台连续拆解滑块、纵/横双切面切换与 360° 自转按钮状态 */
+  private syncDissectUI(): void {
+    const canDissect = !this.gameActive && Boolean(this.realScanScene?.canDissect());
+    const canToggleAxis = !this.gameActive && Boolean(this.realScanScene?.canToggleCutAxis());
+
+    this.dissectScrubberEl.hidden = !canDissect;
+    this.cutAxisGroupEl.hidden = !canToggleAxis;
+
+    this.autoSpinBtnEl.classList.toggle('is-active', this.userAutoSpin);
+    this.autoSpinBtnEl.setAttribute('aria-pressed', String(this.userAutoSpin));
+
+    if (canDissect && this.realScanScene) {
+      const pct = Math.round(this.realScanScene.getDissectLevel() * 100);
+      this.dissectRangeEl.value = String(pct);
+      this.dissectPctEl.textContent =
+        pct < 8 ? '完整 0%' : pct < 72 ? `切开剖面 ${pct}%` : `立体拆解 ${pct}%`;
+
+      const activePreset = pct < 15 ? 0 : pct < 72 ? 50 : 100;
+      document.querySelectorAll<HTMLButtonElement>('[data-dissect-preset]').forEach((btn) => {
+        btn.classList.toggle('is-active', Number(btn.dataset.dissectPreset) === activePreset);
+      });
+    }
+
+    if (canToggleAxis && this.realScanScene) {
+      const axis = this.realScanScene.getCutAxis();
+      document.querySelectorAll<HTMLButtonElement>('[data-cut-axis]').forEach((btn) => {
+        const active = btn.dataset.cutAxis === axis;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
+    }
+  }
+
+  /** 渲染食物专属生物学解剖小档案（分类学徽章 + 可点击由外向内 3D 联动层级 + 分龄探究） */
+  private renderAnatomyCard(): void {
+    const profile = getFoodAnatomyProfile(this.currentItemId);
+    if (!profile) {
+      this.anatomyCardEl.hidden = true;
+      return;
+    }
+
+    this.anatomyCardEl.hidden = false;
+    this.anatomyTaxonomyEl.textContent = profile.taxonomy;
+    this.anatomyHighlightEl.textContent = profile.dissectHighlight;
+    this.anatomyOrganEl.textContent = `🔬 食用组织：${profile.edibleOrgan}`;
+    this.anatomyInquiryEl.textContent = `💡 解剖观察：${profile.inquiryByAge[this.ageGroup]}`;
+
+    const showDualTip = Boolean(profile.dualAxisTip && this.realScanScene?.canToggleCutAxis());
+    this.anatomyDualTipEl.hidden = !showDualTip;
+    if (showDualTip && profile.dualAxisTip) {
+      this.anatomyDualTipEl.textContent = `✂️ ${profile.dualAxisTip}`;
+    }
+
+    const item = this.getItem();
+    this.anatomyLayersEl.innerHTML = '';
+    profile.layers.forEach((layer, idx) => {
+      // 鸡蛋 6 部位特殊映射到 [shell, albumen, yolk] 三个代表性解剖大层
+      const eggPartIds = ['shell', 'albumen', 'yolk'] as const;
+      const part =
+        this.currentItemId === 'egg'
+          ? (item.parts.find((p) => p.id === eggPartIds[layer.partIndex]) ?? item.parts[0])
+          : (item.parts[Math.min(layer.partIndex, item.parts.length - 1)] ?? item.parts[0]);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'anatomy-layer-btn';
+      btn.dataset.anatomyDepth = String(layer.depth);
+      btn.classList.toggle('is-active', this.viewState.selectedPart === part.id);
+      btn.innerHTML = `
+        <span class="anatomy-layer-step">第 ${idx + 1} 层</span>
+        <span class="anatomy-layer-name">${layer.label}</span>
+        <span class="anatomy-layer-bio">${layer.bioTerm}</span>
+      `;
+      btn.addEventListener('click', () => {
+        if (this.realScanScene?.canDissect()) {
+          this.realScanScene.setDissectLevel(layer.depth, true);
+        } else if (this.currentItemId === 'egg' && this.eggScene) {
+          const targetStage: EggStage = layer.depth === 0 ? 'whole' : layer.depth === 0.5 ? 'membrane' : 'yolk';
+          this.eggScene.jumpToStage(targetStage);
+        } else if (this.dailyScene) {
+          const targetStage = layer.depth === 0 ? 0 : layer.depth === 0.5 ? 2 : 4;
+          this.dailyScene.jumpToStage(targetStage, false);
+        }
+        this.focusActivePart(part.id);
+      });
+      this.anatomyLayersEl.appendChild(btn);
+    });
   }
 
   private updateHotspotsDOM(hotspots: Array<{ id: string; x: number; y: number; visible: boolean }>): void {
@@ -1990,6 +2142,7 @@ class EarlyEduApp {
     this.mobileSearchBtnEl.setAttribute('aria-expanded', 'false');
 
     this.gameActive = true;
+    this.userAutoSpin = false;
     document.body.classList.add('is-game-mode');
     this.explorePanelEl.hidden = true;
     this.gamePanelEl.hidden = false;
@@ -1997,6 +2150,7 @@ class EarlyEduApp {
     this.gameToggleBtnEl.classList.add('is-active');
     this.gameToggleBtnEl.setAttribute('aria-pressed', 'true');
     this.gameToggleBtnEl.textContent = '退出游戏';
+    this.syncDissectUI();
 
     this.syncGameModeTabs();
     this.renderProgressBadges();
@@ -2022,6 +2176,7 @@ class EarlyEduApp {
     this.stopRushTimers();
     this.audio.stopSpeech();
     this.gameActive = false;
+    this.userAutoSpin = false;
     this.rushFinished = false;
     this.pkFinished = false;
     this.reviewMistakesOnly = false;
@@ -2045,6 +2200,7 @@ class EarlyEduApp {
 
     const dest = targetItemId ?? this.itemBeforeGame;
     this.selectItem(dest, Boolean(targetItemId));
+    this.syncDissectUI();
   }
 
   private startNextGameRound(): void {

@@ -409,7 +409,8 @@ export const FRESH_PRODUCE_SCAN_PACK: readonly ScanItemBlueprint[] = [
       url: '/models/sim_grape/sim_grape.glb',
       targetSize: 2.38,
       defaultRotation: [0.35, 0.2, 0],
-      splitAxis: 'none',
+      splitAxis: 'x',
+      cutFace: 'grape',
     },
     lookAndFeel: '一串紧实饱满、披着薄薄天然银白果霜的晶莹紫黑葡萄，像挂满葡萄藤架的紫色小玛瑙珠子！',
     intros: {
@@ -604,7 +605,8 @@ export const FRESH_PRODUCE_SCAN_PACK: readonly ScanItemBlueprint[] = [
       url: '/models/sim_broccoli/sim_broccoli.glb',
       targetSize: 2.25,
       defaultRotation: [0, 0.35, 0],
-      splitAxis: 'none',
+      splitAxis: 'x',
+      cutFace: 'broccoli',
     },
     lookAndFeel: '长得就像一棵迷你翠绿小大树的西兰花！上面簇拥着密密麻麻深绿小花苞，底下是粗壮清脆的淡绿树干！',
     intros: {
@@ -797,9 +799,10 @@ export const FRESH_PRODUCE_SCAN_PACK: readonly ScanItemBlueprint[] = [
     aliases: ['玉米', '甜玉米', '棒子', '苞米', '玉蜀黍', '玉米棒', 'corn', 'sweet corn'],
     model: {
       url: '/models/sim_corn/sim_corn.glb',
-      targetSize: 2.38,
+      targetSize: 2.12,
       defaultRotation: [0, 0.2, 0],
-      splitAxis: 'none',
+      splitAxis: 'y',
+      cutFace: 'corn',
     },
     lookAndFeel: '裹着翠绿厚实苞叶衣裳、剥开露出整整齐齐金黄饱满甜玉米粒的大玉米棒，像排排坐的黄金小宝石！',
     intros: {

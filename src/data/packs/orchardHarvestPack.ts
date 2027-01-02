@@ -311,7 +311,8 @@ export const ORCHARD_HARVEST_SCAN_PACK: readonly ScanItemBlueprint[] = [
       url: '/models/sim_bok_choy/sim_bok_choy.glb',
       targetSize: 2.48,
       defaultRotation: [0.38, -0.35, 0.08],
-      splitAxis: 'none',
+      splitAxis: 'x',
+      cutFace: 'bok_choy',
     },
     lookAndFeel: '玉白圆润的嫩叶柄紧紧抱在一起，托起一蓬翠绿油亮的小勺子菜叶，是餐桌上最清甜爽口的经典绿叶青菜！',
     intros: {
@@ -702,7 +703,8 @@ export const ORCHARD_HARVEST_SCAN_PACK: readonly ScanItemBlueprint[] = [
       url: '/models/sim_salmon/sim_salmon.glb',
       targetSize: 2.64,
       defaultRotation: [0.06, Math.PI / 2 - 0.18, -Math.PI / 2],
-      splitAxis: 'none',
+      splitAxis: 'z',
+      cutFace: 'salmon',
     },
     lookAndFeel: '流线型银蓝闪亮的修长鱼身，背鳍、腹鳍与宽大叉形尾鳍舒展优雅，是大自然里最著名的洄游游泳健将！',
     intros: {
@@ -799,7 +801,8 @@ export const ORCHARD_HARVEST_SCAN_PACK: readonly ScanItemBlueprint[] = [
       url: '/models/sim_steak/sim_steak.glb',
       targetSize: 2.42,
       defaultRotation: [0.42, Math.PI / 2 - 0.25, 0],
-      splitAxis: 'none',
+      splitAxis: 'x',
+      cutFace: 'steak',
     },
     lookAndFeel: '鲜红细腻的瘦牛肉肌理间织着雪白均匀的大理石花纹，煎熟后滋滋冒香，是长肌肉和补血铁的优质蛋白！',
     intros: {

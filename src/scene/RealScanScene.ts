@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { ScanModelConfig } from '../data/types';
-import { createOrganicPitPBR, getContourAwareCutFacePBR } from './cutFaceTextures';
+import { AnatomyOrganRig, buildBiologicalOrganRig } from './biologicalAnatomy3D';
+import { getContourAwareCutFacePBR } from './cutFaceTextures';
 import { GenericHotspot, GenericSceneCallbacks, GenericSceneState } from './DailyItemScene';
 import { applySilhouetteToGroup, SharedStageRuntime } from './sharedRuntime';
 import { ExactSliceData, extractExactSliceData } from './sliceContour';
@@ -9,6 +10,7 @@ import { resolveAssetUrl } from '../utils/assetUrl';
 
 export interface RealScanSceneCallbacks extends GenericSceneCallbacks {
   onLoadingChange?: (loading: boolean, errorMessage?: string) => void;
+  onDissectChange?: (level: number, axis: 'none' | 'x' | 'y' | 'z') => void;
 }
 
 interface TrackedMaterial {
@@ -19,7 +21,7 @@ interface TrackedMaterial {
   isGlass: boolean;
 }
 
-/** 翻转 PlaneGeometry 的 U 或 V 方向，确保左右/上下两半切面贴图与真实轮廓坐标严格同向 */
+/** 翻转 PlaneGeometry 的 U 或 V 方向，确保左右/上下/前后两半切面贴图与真实轮廓坐标严格同向 */
 function flipPlaneUV(geo: THREE.PlaneGeometry, flipU: boolean, flipV: boolean): void {
   const uv = geo.getAttribute('uv');
   for (let i = 0; i < uv.count; i++) {
@@ -30,13 +32,13 @@ function flipPlaneUV(geo: THREE.PlaneGeometry, flipU: boolean, flipV: boolean): 
 }
 
 /**
- * 数据驱动的 100% 棚拍照片扫描级（Poly Haven CC0）真实 3D 模型场景引擎
- * 核心拟真升级：
- * - 精准子网格筛选（onlyNodes / hideNodes），消除多变体杂物与瘪球；
- * - 物理清澈玻璃镜片升级（放大镜、望远镜、显微镜、闹钟、怀表）；
- * - 切开态采用「WebGL Stencil Buffer 像素级硬裁切 + 真实网格截面轮廓距离场 PBR 贴图」双保险，
- *   无论梨形/手掌形/弯月形外壳均 100% 严丝合缝，零外溢穿帮、零黑缝；
- * - 垂直纵切按立体画册方向把两面湿润果肉朝向镜头展开，立体木质果核半嵌在果肉凹窝中。
+ * 数据驱动的 100% 棚拍照片扫描级（Poly Haven CC0 + NVIDIA SimReady CC BY 4.0）真实 3D 生物解剖场景引擎
+ * 核心能力：
+ * - 无托盘纯净影棚接影，精准子网格筛选（onlyNodes / hideNodes）与物理光学透明玻璃；
+ * - 支持「完整(0%) → 切开剖面(50%) → 3D 生物器官立体拆解(100%)」连续平滑拆解与滑块自由拖动；
+ * - 支持「纵切(x) ↔ 横切(y)」实时双切面切换，以及硬骨鱼类「矢状面(z)」生物剖面解剖；
+ * - 切开态采用「WebGL Stencil Buffer 像素级硬裁切 + 512px 轮廓距离场 PBR 贴图」双保险，零外溢穿帮；
+ * - 拆解态支持直接用鼠标/手指点击 3D 立体拆出的果核、种子、囊瓣、蒜瓣、鱼鳔、脊椎等器官触发弹跳讲解。
  */
 export class RealScanScene {
   private runtime: SharedStageRuntime;
@@ -47,14 +49,22 @@ export class RealScanScene {
 
   private root: THREE.Group;
   private wholeGroup: THREE.Group; // Stage 0 未切开的完整扫描模型（零接缝、零 Stencil 开销）
-  private splitContainer: THREE.Group; // 切开态容器（仅在 splitAnim > 0.002 时显示）
-  private halfA: THREE.Group; // 垂直切：左半(x<=0) / 水平切：上半(y>=0)
-  private halfB: THREE.Group; // 垂直切：右半(x>=0) / 水平切：下半(y<=0)
+  private splitContainer: THREE.Group; // 切开/拆解态容器（仅在 dissectAnim > 0.003 时显示）
+  private halfA: THREE.Group; // x切:左半 / y切:上半 / z切:后背侧鱼身(正对镜头展示完整鱼体解剖)
+  private halfB: THREE.Group; // x切:右半 / y切:下半 / z切:前侧银鳞鱼皮盖
+
+  private activeCutAxis: 'none' | 'x' | 'y' | 'z';
+  private sourcePivot: THREE.Group | null = null;
+  private wholeReference: THREE.Object3D | null = null;
+  private normalizedScale = 1;
+  private normalizedCenter = new THREE.Vector3();
+  private scaledSize = new THREE.Vector3(1, 1, 1);
 
   private clipPlaneA = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0.001);
   private clipPlaneB = new THREE.Plane(new THREE.Vector3(1, 0, 0), 0.001);
   private sliceData: ExactSliceData | null = null;
   private sliceCoreLocal: THREE.Vector3 | null = null;
+  private organRig: AnatomyOrganRig | null = null;
   private capMaterials: THREE.MeshPhysicalMaterial[] = [];
   private stencilMeshes: THREE.Object3D[] = [];
 
@@ -62,14 +72,23 @@ export class RealScanScene {
   private loading = true;
   private loadError: string | null = null;
   private resolvedFloorY = -1.0;
-  private materials: TrackedMaterial[] = [];
+  private wholeMaterials: TrackedMaterial[] = [];
+  private splitMaterials: TrackedMaterial[] = [];
   private anchors: Record<string, THREE.Vector3> = {};
 
   private state: GenericSceneState;
-  private splitAnim = 0;
+  /** 目标拆解深度：0=完整，0.5=切开剖面，1.0=核心生物器官立体拆解 */
+  private dissectTarget = 0;
+  private dissectAnim = 0;
+  private organElapsed = 0;
+  private organPulse = 0;
   private nudgeTime = 0;
   private nudgeAmp = 0;
+  private autoSpin = false;
+  private spinAngle = 0;
   private pointerDown = new THREE.Vector2();
+  private isPointerDown = false;
+  private raycaster = new THREE.Raycaster();
   private silhouetteMode = false;
   private savedSilhouetteMats = new WeakMap<THREE.Mesh, THREE.Material | THREE.Material[]>();
   private disposed = false;
@@ -87,6 +106,7 @@ export class RealScanScene {
     this.itemId = itemId;
     this.config = config;
     this.callbacks = callbacks;
+    this.activeCutAxis = config.splitAxis;
     this.resolvedFloorY = config.standY ?? -1.0;
 
     for (const [partId, vec] of Object.entries(config.anchors)) {
@@ -119,17 +139,114 @@ export class RealScanScene {
 
     this.onPointerDownBound = (e: PointerEvent) => {
       if (!this.active) return;
+      this.isPointerDown = true;
       this.pointerDown.set(e.clientX, e.clientY);
     };
     this.onPointerUpBound = (e: PointerEvent) => {
+      this.isPointerDown = false;
       if (!this.active || !this.loaded || this.runtime.interactionLocked) return;
       const threshold = e.pointerType === 'touch' ? 18 : 7;
       if (Math.hypot(e.clientX - this.pointerDown.x, e.clientY - this.pointerDown.y) > threshold) return;
+
+      // 优先检测是否直接点击了 3D 立体拆出的内部生物器官（果核、种子、囊瓣、蒜瓣、鱼鳔、脊椎等）
+      if (this.organRig && this.dissectAnim > 0.16 && this.organRig.pickables.length > 0) {
+        const rect = this.runtime.renderer.domElement.getBoundingClientRect();
+        const ndc = new THREE.Vector2(
+          ((e.clientX - rect.left) / rect.width) * 2 - 1,
+          -((e.clientY - rect.top) / rect.height) * 2 + 1
+        );
+        this.raycaster.setFromCamera(ndc, this.runtime.camera);
+        const hits = this.raycaster.intersectObjects(this.organRig.pickables, true);
+        if (hits.length > 0) {
+          const hitPartId = hits[0].object.userData?.anatomyPartId as string | undefined;
+          if (hitPartId) {
+            this.organPulse = 1.0;
+            this.focusPart(hitPartId, true);
+            return;
+          }
+        }
+      }
+
       this.performPrimaryAction();
     };
 
     this.loadPhotogrammetryAsset();
     this.bindPointerEvents();
+  }
+
+  /** 是否支持拆解交互 */
+  public canDissect(): boolean {
+    return this.config.splitAxis !== 'none';
+  }
+
+  /** 是否支持在舞台实时切换「纵切(x) / 横切(y)」双切面方向 */
+  public canToggleCutAxis(): boolean {
+    if (this.config.dualCutAxis === false) return false;
+    return this.config.splitAxis === 'x' || this.config.splitAxis === 'y';
+  }
+
+  public getCutAxis(): 'none' | 'x' | 'y' | 'z' {
+    return this.activeCutAxis;
+  }
+
+  public getDissectLevel(): number {
+    return this.dissectTarget;
+  }
+
+  public getAutoSpin(): boolean {
+    return this.autoSpin;
+  }
+
+  public setAutoSpin(enabled: boolean): void {
+    this.autoSpin = enabled;
+  }
+
+  /** 连续设置拆解深度（0=完整，0.5=切开剖面，1=3D 生物核心立体拆出） */
+  public setDissectLevel(level: number, syncStage = true): void {
+    if (this.config.splitAxis === 'none') return;
+    const clamped = Math.max(0, Math.min(1, level));
+    const wasClosed = this.dissectTarget <= 0.03;
+    this.dissectTarget = clamped;
+    this.state.isSplitOpen = clamped > 0.03;
+
+    if (syncStage) {
+      const nextStage = clamped < 0.14 ? 0 : clamped < 0.72 ? 1 : 2;
+      if (nextStage !== this.state.stageIndex) {
+        this.state.stageIndex = nextStage;
+        this.state.selectedPart = this.config.partOrder[nextStage] ?? this.config.partOrder[0];
+      }
+      if (wasClosed && clamped > 0.14) {
+        this.frameDissectedCamera(this.activeCutAxis, clamped);
+      } else if (!wasClosed && clamped <= 0.03) {
+        this.runtime.animateCameraTo(this.runtime.getDefaultCameraPos(), new THREE.Vector3(0, -0.02, 0));
+      }
+    }
+
+    this.callbacks.onDissectChange?.(this.dissectTarget, this.activeCutAxis);
+    this.emitState();
+  }
+
+  /** 实时切换「纵切 (x)」与「横切 (y)」双切面方向并动态重建 Stencil 剖面与生物内部结构 */
+  public setCutAxis(nextAxis: 'x' | 'y'): void {
+    if (!this.canToggleCutAxis() || this.activeCutAxis === nextAxis) return;
+    this.activeCutAxis = nextAxis;
+    if (this.loaded && this.sourcePivot && this.wholeReference) {
+      this.rebuildSplitForAxis(nextAxis);
+      if (this.state.xrayMode) {
+        this.applyXrayToMaterials(true);
+      }
+      // 切换切面方向时自动确保处于切开态（若原本为完整态则优雅打开到 55%）
+      if (this.dissectTarget < 0.45) {
+        this.dissectTarget = 0.52;
+        this.state.isSplitOpen = true;
+        this.state.stageIndex = 1;
+        this.state.selectedPart = this.config.partOrder[1];
+      }
+      this.frameDissectedCamera(nextAxis, this.dissectTarget);
+      this.callbacks.onActionSound('split');
+      this.callbacks.onDissectChange?.(this.dissectTarget, this.activeCutAxis);
+      this.emitState();
+    }
   }
 
   /** 根据 onlyNodes / hideNodes 剔除多变体杂物或过长配件，仅留精选主角 */
@@ -142,7 +259,6 @@ export class RealScanScene {
     if (onlySet) {
       raw.traverse((obj) => {
         if (onlySet.has(obj.name)) {
-          // 保留目标节点本身、其全部子节点及其全部祖先链
           obj.traverse((sub) => keepObjects.add(sub));
           let cur: THREE.Object3D | null = obj.parent;
           while (cur) {
@@ -170,7 +286,8 @@ export class RealScanScene {
   /** 材质精细化升级：物理清晰玻璃镜片、双面植物绒毛/叶片、8x 各向异性清晰纹理 */
   private enhanceClonedMaterial(
     origMat: THREE.Material,
-    clipPlane: THREE.Plane | null
+    clipPlane: THREE.Plane | null,
+    targetList: TrackedMaterial[]
   ): THREE.MeshStandardMaterial {
     const std = origMat as THREE.MeshStandardMaterial;
     const matName = (std.name || '').toLowerCase();
@@ -179,7 +296,6 @@ export class RealScanScene {
 
     let result: THREE.MeshStandardMaterial;
     if (isGlass) {
-      // 真实光学透亮玻璃镜片（清澈浅蓝光学通透感，不投射不透明实心黑影）
       result = new THREE.MeshPhysicalMaterial({
         name: std.name,
         color: new THREE.Color(0xd2ebf8),
@@ -197,7 +313,6 @@ export class RealScanScene {
       result.userData = { ...result.userData, isGlass: true };
     } else {
       result = std.clone();
-      // 提高纹理各向异性过滤，微距斜视角依然锐利
       if (result.map) result.map.anisotropy = 8;
       if (result.normalMap) result.normalMap.anisotropy = 8;
       if (result.roughnessMap) result.roughnessMap.anisotropy = 8;
@@ -212,7 +327,7 @@ export class RealScanScene {
       result.clipShadows = true;
     }
 
-    this.materials.push({
+    targetList.push({
       mat: result,
       origTransparent: result.transparent,
       origOpacity: result.opacity,
@@ -268,21 +383,120 @@ export class RealScanScene {
     return group;
   }
 
-  /** 构建像素级严丝合缝的 Stencil + 轮廓距离场 PBR 切面封口，及半嵌式真实有机立体果核 */
-  private attachPrecisionStencilCutFaces(normalizedReference: THREE.Object3D, scaledSize: THREE.Vector3): void {
-    if (this.config.splitAxis === 'none' || !this.config.cutFace) return;
+  /** 清理旧的剖切容器资源（支持纵切↔横切零泄漏瞬切） */
+  private clearSplitResources(): void {
+    const keepGeos = new Set<THREE.BufferGeometry>();
+    const keepTex = new Set<THREE.Texture>();
+    // 完整模型与源网格共享几何体与贴图，只释放剖切过程新创建的几何体和材质
+    this.wholeGroup.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.geometry) keepGeos.add(mesh.geometry);
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        mats.forEach((m) => {
+          const std = m as unknown as Record<string, unknown>;
+          for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) {
+            if (std[key] instanceof THREE.Texture) keepTex.add(std[key] as THREE.Texture);
+          }
+        });
+      }
+    });
 
-    const axis = this.config.splitAxis;
-    const slice = extractExactSliceData(normalizedReference, axis);
+    const disposedGeos = new Set<THREE.BufferGeometry>();
+    const disposedMats = new Set<THREE.Material>();
+    this.splitContainer.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.geometry && !keepGeos.has(mesh.geometry) && !disposedGeos.has(mesh.geometry)) {
+          disposedGeos.add(mesh.geometry);
+          mesh.geometry.dispose();
+        }
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        mats.forEach((m) => {
+          if (m && !disposedMats.has(m)) {
+            disposedMats.add(m);
+            m.dispose();
+          }
+        });
+      }
+    });
+
+    this.halfA.clear();
+    this.halfB.clear();
+    this.splitContainer.clear();
+    this.splitContainer.add(this.halfA, this.halfB);
+    this.splitMaterials = [];
+    this.capMaterials = [];
+    this.stencilMeshes = [];
+    this.organRig = null;
+    this.sliceData = null;
+    this.sliceCoreLocal = null;
+  }
+
+  private prepareShellClone(
+    clone: THREE.Object3D,
+    clipPlane: THREE.Plane | null,
+    targetList: TrackedMaterial[]
+  ): void {
+    clone.scale.setScalar(this.normalizedScale);
+    clone.position.set(
+      -this.normalizedCenter.x * this.normalizedScale,
+      -this.normalizedCenter.y * this.normalizedScale,
+      -this.normalizedCenter.z * this.normalizedScale
+    );
+    clone.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        const origMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        const enhanced = origMats.map((m) => this.enhanceClonedMaterial(m, clipPlane, targetList));
+        const isAllGlass = enhanced.every((m) => Boolean(m.userData?.isGlass));
+        mesh.castShadow = !isAllGlass;
+        mesh.receiveShadow = !isAllGlass;
+        mesh.renderOrder = isAllGlass ? 2 : 0;
+        mesh.material = Array.isArray(mesh.material) ? enhanced : enhanced[0];
+      }
+    });
+  }
+
+  /** 根据指定轴向（x纵切 / y横切 / z矢状切）构建像素级 Stencil 切面与 3D 生物可拆解内部器官 */
+  private rebuildSplitForAxis(axis: 'x' | 'y' | 'z'): void {
+    if (!this.sourcePivot || !this.wholeReference || !this.config.cutFace) return;
+    this.clearSplitResources();
+
+    const cloneA = this.sourcePivot.clone(true);
+    const cloneB = this.sourcePivot.clone(true);
+    this.prepareShellClone(cloneA, this.clipPlaneA, this.splitMaterials);
+    this.prepareShellClone(cloneB, this.clipPlaneB, this.splitMaterials);
+
+    const stencilA = this.createStencilPassGroup(cloneA, this.clipPlaneA, 1);
+    const stencilB = this.createStencilPassGroup(cloneB, this.clipPlaneB, 5);
+    this.halfA.add(cloneA, stencilA);
+    this.halfB.add(cloneB, stencilB);
+
+    const slice = extractExactSliceData(this.wholeReference, axis);
     this.sliceData = slice;
 
-    const widthU = slice ? slice.widthU : axis === 'y' ? scaledSize.x : scaledSize.z;
-    const heightV = slice ? slice.heightV : axis === 'y' ? scaledSize.z : scaledSize.y;
+    const widthU = slice
+      ? slice.widthU
+      : axis === 'y'
+        ? this.scaledSize.x
+        : axis === 'z'
+          ? this.scaledSize.x
+          : this.scaledSize.z;
+    const heightV = slice
+      ? slice.heightV
+      : axis === 'y'
+        ? this.scaledSize.z
+        : this.scaledSize.y;
     const centerU = slice ? slice.centerU : 0;
     const centerV = slice ? slice.centerV : 0;
 
-    // 牛油果、荔枝与水蜜桃左右两半区分：左半 A 呈现真实空果核窝，右半 B 半嵌立体有机果核！
-    const needsDistinctHalves = this.itemId === 'avocado' || this.itemId === 'lychee' || this.itemId === 'peach';
+    // 核果家族（牛油果 / 荔枝 / 水蜜桃 / 芒果）左右区分空核窝与立体核
+    const needsDistinctHalves =
+      this.itemId === 'avocado' ||
+      this.itemId === 'lychee' ||
+      this.itemId === 'peach' ||
+      this.itemId === 'mango';
     const pbrA = getContourAwareCutFacePBR(this.config.cutFace, slice, needsDistinctHalves ? 'A' : 'B');
     const pbrB = needsDistinctHalves
       ? getContourAwareCutFacePBR(this.config.cutFace, slice, 'B')
@@ -302,7 +516,6 @@ export class RealScanScene {
         stencilWrite: true,
         stencilRef: 0,
         stencilFunc: THREE.NotEqualStencilFunc,
-        // 无论深度测试通没通过，绘制完立刻把模板清零，确保 halfA 与 halfB 互不串扰
         stencilFail: THREE.ReplaceStencilOp,
         stencilZFail: THREE.ReplaceStencilOp,
         stencilZPass: THREE.ReplaceStencilOp,
@@ -330,7 +543,6 @@ export class RealScanScene {
 
     if (axis === 'y') {
       this.sliceCoreLocal = new THREE.Vector3(pbrB.coreU, 0.02, pbrB.coreV);
-      // 水平横切（苹果 / 洋葱）：halfA 为上半(法线朝 -Y)，halfB 为下半(法线朝 +Y)
       const geoA = new THREE.PlaneGeometry(widthU, heightV);
       flipPlaneUV(geoA, false, true);
       const topCut = new THREE.Mesh(geoA, capMatA);
@@ -361,32 +573,40 @@ export class RealScanScene {
       clearB.renderOrder = 8;
       this.halfB.add(clearB);
       this.stencilMeshes.push(clearB);
+    } else if (axis === 'z') {
+      // 矢状面纵切（三文鱼等侧视生物）：halfA=后侧主体(z<=0，切面法线朝 +Z 正对镜头)，halfB=前侧银鳞盖(z>=0，法线朝 -Z)
+      this.sliceCoreLocal = new THREE.Vector3(pbrB.coreU, pbrB.coreV, 0.04);
+      const geoA = new THREE.PlaneGeometry(widthU, heightV);
+      const backCut = new THREE.Mesh(geoA, capMatA);
+      backCut.position.set(centerU, centerV, -0.0006);
+      backCut.receiveShadow = true;
+      backCut.renderOrder = 3;
+      this.halfA.add(backCut);
 
-      // 红苹果横切面：在真实五角星中心精准嵌入 5 颗饱满立体深棕苹果籽
-      if (this.itemId === 'apple') {
-        const seedMat = new THREE.MeshPhysicalMaterial({
-          color: 0x3b1504,
-          roughness: 0.18,
-          clearcoat: 0.88,
-          clearcoatRoughness: 0.09,
-        });
-        const rSeed = Math.max(0.045, pbrB.coreRadiusWorld * 0.072);
-        const seedGeo = new THREE.SphereGeometry(rSeed, 14, 12);
-        seedGeo.scale(0.56, 1.42, 0.44);
-        const ringRad = pbrB.coreRadiusWorld * 0.22;
-        for (let i = 0; i < 5; i++) {
-          const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
-          const seed = new THREE.Mesh(seedGeo, seedMat);
-          seed.position.set(pbrB.coreU + Math.cos(a) * ringRad, 0.012, pbrB.coreV + Math.sin(a) * ringRad);
-          seed.rotation.set(Math.PI / 2, 0, -a - Math.PI / 2);
-          seed.castShadow = true;
-          seed.renderOrder = 9;
-          this.halfB.add(seed);
-        }
-      }
+      const clearA = new THREE.Mesh(new THREE.PlaneGeometry(widthU * 1.12, heightV * 1.12), makeStencilClearMat());
+      clearA.position.set(centerU, centerV, -0.0006);
+      clearA.renderOrder = 4;
+      this.halfA.add(clearA);
+      this.stencilMeshes.push(clearA);
+
+      const geoB = new THREE.PlaneGeometry(widthU, heightV);
+      flipPlaneUV(geoB, true, false);
+      const frontCut = new THREE.Mesh(geoB, capMatB);
+      frontCut.rotation.y = Math.PI;
+      frontCut.position.set(centerU, centerV, 0.0006);
+      frontCut.receiveShadow = true;
+      frontCut.renderOrder = 7;
+      this.halfB.add(frontCut);
+
+      const clearB = new THREE.Mesh(new THREE.PlaneGeometry(widthU * 1.12, heightV * 1.12), makeStencilClearMat());
+      clearB.rotation.y = Math.PI;
+      clearB.position.set(centerU, centerV, 0.0006);
+      clearB.renderOrder = 8;
+      this.halfB.add(clearB);
+      this.stencilMeshes.push(clearB);
     } else {
+      // 垂直纵切（x=0）：halfA 为左半(x<=0，法线朝 +X)，halfB 为右半(x>=0，法线朝 -X)
       this.sliceCoreLocal = new THREE.Vector3(0.02, pbrB.coreV, pbrB.coreU);
-      // 垂直纵切：halfA 为左半(x<=0，法线朝 +X)，halfB 为右半(x>=0，法线朝 -X)
       const geoA = new THREE.PlaneGeometry(widthU, heightV);
       flipPlaneUV(geoA, true, false);
       const leftCut = new THREE.Mesh(geoA, capMatA);
@@ -417,32 +637,20 @@ export class RealScanScene {
       clearB.renderOrder = 8;
       this.halfB.add(clearB);
       this.stencilMeshes.push(clearB);
+    }
 
-      // 真实半嵌式有机木质果核（牛油果 / 荔枝 / 水蜜桃稳稳嵌在右半果肉凹窝中，绝不悬空像塑料蛋！）
-      if (this.itemId === 'avocado' || this.itemId === 'lychee' || this.itemId === 'peach') {
-        const pitKind = this.itemId;
-        const pitTex = createOrganicPitPBR(pitKind);
-        const pitRad =
-          pbrB.coreRadiusWorld * (pitKind === 'avocado' ? 0.52 : pitKind === 'peach' ? 0.44 : 0.36);
-        const pitGeo = new THREE.SphereGeometry(pitRad, 32, 26);
-        // 有机水滴微椭圆轮廓（非僵硬圆球），并半嵌于右半果肉平面
-        pitGeo.scale(0.76, pitKind === 'avocado' ? 1.14 : pitKind === 'peach' ? 1.18 : 1.24, 0.92);
-        const pitMat = new THREE.MeshPhysicalMaterial({
-          map: pitTex.albedo,
-          normalMap: pitTex.normal,
-          normalScale: new THREE.Vector2(pitKind === 'peach' ? 2.1 : 1.2, pitKind === 'peach' ? 2.1 : 1.2),
-          roughness: pitTex.roughness,
-          clearcoat: pitTex.clearcoat,
-          clearcoatRoughness: 0.28,
-        });
-        const pitMesh = new THREE.Mesh(pitGeo, pitMat);
-        // 微微缩入右半果肉内一点，呈现逼真的“半嵌”立体隆起与接触阴影
-        pitMesh.position.set(pitRad * 0.14, pbrB.coreV, pbrB.coreU);
-        pitMesh.castShadow = true;
-        pitMesh.receiveShadow = true;
-        pitMesh.renderOrder = 9;
-        this.halfB.add(pitMesh);
-      }
+    // 挂载可立体拆出、可点击交互的 3D 生物核心器官（果核、五角星籽、柑橘瓣、大蒜瓣、玉米粒、鱼鳔脊椎鳃弓等）
+    const rig = buildBiologicalOrganRig({
+      itemId: this.itemId,
+      axis,
+      pbrB,
+      scaledSize: this.scaledSize,
+      partOrder: this.config.partOrder,
+    });
+    if (rig) {
+      this.organRig = rig;
+      this.splitContainer.add(rig.centerGroup);
+      this.halfB.add(rig.embeddedGroup);
     }
   }
 
@@ -475,49 +683,23 @@ export class RealScanScene {
         const size = box.getSize(new THREE.Vector3());
         const center = box.getCenter(new THREE.Vector3());
         const maxDim = Math.max(size.x, size.y, size.z) || 1;
-        const scale = this.config.targetSize / maxDim;
-        const scaledSize = size.clone().multiplyScalar(scale);
+        this.normalizedScale = this.config.targetSize / maxDim;
+        this.normalizedCenter.copy(center);
+        this.scaledSize.copy(size).multiplyScalar(this.normalizedScale);
+        this.sourcePivot = pivot;
 
         // 无托盘纯净影棚接影平面：始终精准贴合当前实物底面正下方
-        this.resolvedFloorY = -scaledSize.y * 0.5 - 0.01;
-
-        const prepareShell = (clone: THREE.Object3D, clipPlane: THREE.Plane | null) => {
-          clone.scale.setScalar(scale);
-          clone.position.set(-center.x * scale, -center.y * scale, -center.z * scale);
-          clone.traverse((obj) => {
-            if ((obj as THREE.Mesh).isMesh) {
-              const mesh = obj as THREE.Mesh;
-              const origMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-              const enhanced = origMats.map((m) => this.enhanceClonedMaterial(m, clipPlane));
-              const isAllGlass = enhanced.every((m) => Boolean(m.userData?.isGlass));
-              mesh.castShadow = !isAllGlass;
-              mesh.receiveShadow = !isAllGlass;
-              mesh.renderOrder = isAllGlass ? 2 : 0;
-              mesh.material = Array.isArray(mesh.material) ? enhanced : enhanced[0];
-            }
-          });
-        };
+        this.resolvedFloorY = -this.scaledSize.y * 0.5 - 0.01;
 
         // 1. 构建未切开态的完整高质量扫描主体（零中缝、零 Stencil 负担）
         const wholeClone = pivot.clone(true);
-        prepareShell(wholeClone, null);
+        this.prepareShellClone(wholeClone, null, this.wholeMaterials);
         this.wholeGroup.add(wholeClone);
+        this.wholeReference = wholeClone;
 
-        // 2. 若该物品支持剖切，则构建 Stencil 精准双半剖切组件与轮廓自适应切面
-        if (this.config.splitAxis !== 'none') {
-          const cloneA = pivot.clone(true);
-          const cloneB = pivot.clone(true);
-          prepareShell(cloneA, this.clipPlaneA);
-          prepareShell(cloneB, this.clipPlaneB);
-
-          const stencilA = this.createStencilPassGroup(cloneA, this.clipPlaneA, 1);
-          const stencilB = this.createStencilPassGroup(cloneB, this.clipPlaneB, 5);
-
-          this.halfA.add(cloneA, stencilA);
-          this.halfB.add(cloneB, stencilB);
-
-          // 用归一化后的完整参考网格提取精确三角形-切平面交线并生成 512px 轮廓贴合剖面
-          this.attachPrecisionStencilCutFaces(wholeClone, scaledSize);
+        // 2. 若该物品支持剖切，则按当前切面轴构建精确 Stencil 双半与 3D 生物可拆解内部器官
+        if (this.activeCutAxis !== 'none') {
+          this.rebuildSplitForAxis(this.activeCutAxis);
         }
 
         if (this.state.xrayMode) {
@@ -532,6 +714,7 @@ export class RealScanScene {
         if (this.active) {
           this.runtime.setStandHeight(this.resolvedFloorY);
           this.callbacks.onLoadingChange?.(false);
+          this.callbacks.onDissectChange?.(this.dissectTarget, this.activeCutAxis);
           this.emitState();
         }
       },
@@ -555,7 +738,32 @@ export class RealScanScene {
       this.runtime.setActiveTick((dt) => this.tick(dt));
       this.runtime.snapCameraDefault();
       this.callbacks.onLoadingChange?.(this.loading, this.loadError ?? undefined);
+      this.callbacks.onDissectChange?.(this.dissectTarget, this.activeCutAxis);
       this.emitState();
+    }
+  }
+
+  private frameDissectedCamera(axis: 'none' | 'x' | 'y' | 'z', dissectLevel: number): void {
+    const s = this.runtime.getResponsiveDistanceScale();
+    const extraPull = dissectLevel > 0.7 ? 0.35 * s : 0;
+    if (axis === 'y') {
+      // 水平横切：舒展俯视切面与上方浮升的 3D 核心结构，留足顶部空间不切边
+      this.runtime.animateCameraTo(
+        new THREE.Vector3(0.32 * s, (2.95 + extraPull * 0.45) * s, (4.95 + extraPull) * s),
+        new THREE.Vector3(0, 0.28, 0)
+      );
+    } else if (axis === 'z') {
+      // 矢状面生物解剖（三文鱼）：正对完整鱼体切面，抬起的银鳞盖与前移 3D 鱼鳔/脊椎/鳃弓完整入镜
+      this.runtime.animateCameraTo(
+        new THREE.Vector3(0.0, (0.58 + extraPull * 0.2) * s, (5.25 + extraPull) * s),
+        new THREE.Vector3(0, 0.22, 0)
+      );
+    } else {
+      // 垂直纵切：立体画册双面朝向镜头，拆解态微退镜头完整展示中央悬停 3D 生物核心
+      this.runtime.animateCameraTo(
+        new THREE.Vector3(0.0, 0.42 * s, (5.15 + extraPull) * s),
+        new THREE.Vector3(0, -0.02, 0)
+      );
     }
   }
 
@@ -570,8 +778,17 @@ export class RealScanScene {
     if (this.state.stageIndex < 2) {
       this.jumpToStage(this.state.stageIndex + 1, true);
     } else {
-      this.state.isSplitOpen = !this.state.isSplitOpen;
+      // 阶段 2 再点：在「完整合上 (0%)」与「全拆解 (100%)」之间顺畅切换
+      const nextLevel = this.dissectTarget > 0.2 ? 0 : 1;
+      this.dissectTarget = nextLevel;
+      this.state.isSplitOpen = nextLevel > 0;
+      if (nextLevel === 0) {
+        this.runtime.animateCameraTo(this.runtime.getDefaultCameraPos(), new THREE.Vector3(0, -0.02, 0));
+      } else {
+        this.frameDissectedCamera(this.activeCutAxis, nextLevel);
+      }
       this.callbacks.onActionSound('split');
+      this.callbacks.onDissectChange?.(this.dissectTarget, this.activeCutAxis);
       this.emitState();
     }
   }
@@ -579,37 +796,41 @@ export class RealScanScene {
   public jumpToStage(idx: number, playAudio = false): void {
     const clamped = Math.max(0, Math.min(2, idx));
     this.state.stageIndex = clamped;
-    this.state.isSplitOpen = this.config.splitAxis !== 'none' && clamped >= 1;
     this.state.selectedPart = this.config.partOrder[clamped] ?? this.config.partOrder[0];
 
     if (this.config.splitAxis === 'none') {
+      this.state.isSplitOpen = false;
+      this.dissectTarget = 0;
       if (clamped === 0) {
         this.runtime.animateCameraTo(this.runtime.getDefaultCameraPos(), new THREE.Vector3(0, -0.02, 0));
       } else {
         this.animateCameraToAnchor(this.state.selectedPart);
       }
-    } else if (this.state.isSplitOpen) {
-      const s = this.runtime.getResponsiveDistanceScale();
-      if (this.config.splitAxis === 'y') {
-        // 水平横切（苹果 / 洋葱 / 西红柿 / 南瓜）：舒展俯视切面，确保抬起的上半盖完整留白不切顶边
-        this.runtime.animateCameraTo(new THREE.Vector3(0.32 * s, 2.95 * s, 4.95 * s), new THREE.Vector3(0, 0.24, 0));
+    } else {
+      // 阶段 0=0%(完整) / 阶段 1=50%(切开剖面) / 阶段 2=100%(3D生物器官立体拆解!)
+      this.dissectTarget = clamped === 0 ? 0 : clamped === 1 ? 0.5 : 1.0;
+      this.state.isSplitOpen = clamped >= 1;
+      if (clamped === 0) {
+        this.runtime.animateCameraTo(this.runtime.getDefaultCameraPos(), new THREE.Vector3(0, -0.02, 0));
       } else {
-        // 垂直纵切：切面已优雅翻向镜头，镜头保持舒展构图，完整展示双面果肉与果核且不压标题
-        this.runtime.animateCameraTo(new THREE.Vector3(0.0, 0.45 * s, 5.15 * s), new THREE.Vector3(0, -0.02, 0));
+        this.frameDissectedCamera(this.activeCutAxis, this.dissectTarget);
+        if (clamped === 2) {
+          this.organPulse = 0.85;
+        }
       }
-    } else if (clamped === 0) {
-      this.runtime.animateCameraTo(this.runtime.getDefaultCameraPos(), new THREE.Vector3(0, -0.02, 0));
     }
 
     if (playAudio) {
       this.callbacks.onActionSound(clamped === 2 ? 'celebrate' : this.config.splitAxis === 'none' ? 'tap' : 'split');
       this.callbacks.onStageReached(clamped);
     }
+    this.callbacks.onDissectChange?.(this.dissectTarget, this.activeCutAxis);
     this.emitState();
   }
 
   private applyXrayToMaterials(enabled: boolean): void {
-    for (const item of this.materials) {
+    const allMats = [...this.wholeMaterials, ...this.splitMaterials];
+    for (const item of allMats) {
       if (item.isGlass) continue;
       if (enabled) {
         item.mat.transparent = true;
@@ -622,7 +843,6 @@ export class RealScanScene {
       }
       item.mat.needsUpdate = true;
     }
-    // 透视模式下自动关闭模板缓冲遮罩，改为仅靠轮廓 AlphaMap 严丝合缝透视显示内部切面
     for (const sm of this.stencilMeshes) {
       sm.visible = !enabled;
     }
@@ -647,9 +867,11 @@ export class RealScanScene {
         this.state.xrayMode = false;
         this.applyXrayToMaterials(false);
       }
+      this.autoSpin = false;
       this.state.stageIndex = 0;
       this.state.isSplitOpen = false;
-      this.splitAnim = 0;
+      this.dissectTarget = 0;
+      this.dissectAnim = 0;
       this.wholeGroup.visible = true;
       this.splitContainer.visible = false;
     }
@@ -663,28 +885,43 @@ export class RealScanScene {
     if (!anchor) return;
     const s = this.runtime.getResponsiveDistanceScale();
     let camPos: THREE.Vector3;
-    if (this.config.splitAxis === 'y' && partId !== this.config.partOrder[0]) {
-      camPos = new THREE.Vector3(0.25 * s, 2.7 * s, 3.45 * s);
-    } else if (this.config.splitAxis === 'x' && this.state.isSplitOpen) {
-      camPos = new THREE.Vector3(anchor.x * 0.75, anchor.y * 0.65 + 0.45 * s, 4.75 * s);
+    if (this.activeCutAxis === 'y' && this.state.isSplitOpen && partId !== this.config.partOrder[0]) {
+      camPos = new THREE.Vector3(0.28 * s, 2.95 * s, 4.75 * s);
+    } else if (this.activeCutAxis === 'z' && this.state.isSplitOpen) {
+      camPos = new THREE.Vector3(anchor.x * 0.55, 0.52 * s, 5.1 * s);
+    } else if (this.activeCutAxis === 'x' && this.state.isSplitOpen) {
+      camPos = new THREE.Vector3(anchor.x * 0.65, anchor.y * 0.55 + 0.42 * s, 5.1 * s);
     } else {
       camPos = new THREE.Vector3(anchor.x * 1.25 + 0.5 * s, anchor.y * 0.8 + 0.55 * s, 4.25 * s);
     }
-    this.runtime.animateCameraTo(camPos, anchor.clone().multiplyScalar(0.3));
+    this.runtime.animateCameraTo(camPos, anchor.clone().multiplyScalar(0.25));
   }
 
   public focusPart(partId: string, emitCallback = true): void {
     this.state.selectedPart = partId;
-    if (partId !== this.config.partOrder[0] && this.config.splitAxis !== 'none' && !this.state.isSplitOpen) {
-      this.state.stageIndex = Math.max(1, this.state.stageIndex);
-      this.state.isSplitOpen = true;
+    const partIdx = this.config.partOrder.indexOf(partId);
+    if (this.config.splitAxis !== 'none') {
+      if (partIdx === 1 && this.dissectTarget < 0.48) {
+        this.dissectTarget = 0.5;
+        this.state.stageIndex = 1;
+        this.state.isSplitOpen = true;
+      } else if (partIdx === 2 && this.dissectTarget < 0.92) {
+        this.dissectTarget = 1.0;
+        this.state.stageIndex = 2;
+        this.state.isSplitOpen = true;
+        this.organPulse = 0.9;
+      }
     }
     this.animateCameraToAnchor(partId);
     if (emitCallback) this.callbacks.onSelectPart(partId);
+    this.callbacks.onDissectChange?.(this.dissectTarget, this.activeCutAxis);
     this.emitState();
   }
 
   public reset(): void {
+    this.autoSpin = false;
+    this.spinAngle = 0;
+    this.root.rotation.y = 0;
     this.jumpToStage(0, false);
     this.runtime.animateCameraTo(this.runtime.getDefaultCameraPos(), new THREE.Vector3(0, -0.02, 0));
   }
@@ -703,27 +940,42 @@ export class RealScanScene {
   private tick(dt: number): void {
     if (this.disposed || !this.active) return;
 
+    this.organElapsed += dt;
+    if (this.organPulse > 0.002) {
+      this.organPulse *= Math.exp(-dt * 5.6);
+    } else {
+      this.organPulse = 0;
+    }
+
+    if (this.autoSpin && !this.isPointerDown && !this.silhouetteMode) {
+      this.spinAngle += dt * 0.42;
+    }
+
+    let nudgeRot = 0;
     if (this.nudgeAmp > 0.0008) {
       this.nudgeTime += dt * 18;
       this.nudgeAmp *= Math.exp(-dt * 5.2);
-      this.root.rotation.y = Math.sin(this.nudgeTime) * this.nudgeAmp;
-    } else if (Math.abs(this.root.rotation.y) > 0.0005) {
-      this.root.rotation.y *= 0.85;
+      nudgeRot = Math.sin(this.nudgeTime) * this.nudgeAmp;
     }
+    this.root.rotation.y = this.spinAngle + nudgeRot;
 
-    const targetSplit = this.config.splitAxis !== 'none' && this.state.isSplitOpen ? 1 : 0;
-    this.splitAnim += (targetSplit - this.splitAnim) * Math.min(1, dt * 6.5);
+    const target = this.config.splitAxis !== 'none' ? this.dissectTarget : 0;
+    this.dissectAnim += (target - this.dissectAnim) * Math.min(1, dt * 7.2);
 
-    const showingSplit = this.config.splitAxis !== 'none' && this.splitAnim > 0.003;
+    const showingSplit = this.config.splitAxis !== 'none' && this.dissectAnim > 0.003;
     this.wholeGroup.visible = !showingSplit;
     this.splitContainer.visible = showingSplit;
 
     if (showingSplit) {
-      if (this.config.splitAxis === 'y') {
-        // 水平横切（苹果 / 洋葱 / 西红柿 / 南瓜）：上半轻盈抬起并后仰露出切面，留足顶部构图空间
-        this.halfA.position.set(0, this.splitAnim * 0.76, -this.splitAnim * 0.56);
-        this.halfA.rotation.set(-this.splitAnim * 0.76, 0, 0);
-        this.halfB.position.set(0, 0, 0);
+      // 0..0.5 -> 两半切开；0.5..1.0 -> 两半再舒展留空 + 3D 内部生物核心器官立体抽出
+      const splitAnim = Math.min(1, this.dissectAnim * 2);
+      const extractAnim = Math.max(0, Math.min(1, (this.dissectAnim - 0.5) * 2));
+
+      if (this.activeCutAxis === 'y') {
+        const extraLift = extractAnim * 0.28;
+        this.halfA.position.set(0, splitAnim * 0.76 + extraLift, -splitAnim * 0.56 - extractAnim * 0.14);
+        this.halfA.rotation.set(-splitAnim * 0.76, 0, 0);
+        this.halfB.position.set(0, -extractAnim * 0.1, 0);
         this.halfB.rotation.set(0, 0, 0);
 
         this.halfA.updateMatrixWorld(true);
@@ -736,16 +988,34 @@ export class RealScanScene {
         this.clipPlaneA.constant += 0.001;
         this.clipPlaneB.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, -1, 0), this.halfB.position);
         this.clipPlaneB.constant += 0.001;
-      } else if (this.config.splitAxis === 'x') {
-        // 垂直纵切：如翻开立体画册般将两面果肉切面优雅朝向正前方镜头（修正旋转符号！）
-        const sliceSpan = this.sliceData ? this.sliceData.tightWidthU : 1.6;
-        const openX = this.splitAnim * Math.min(0.86, 0.34 + sliceSpan * 0.24);
-        const faceCameraYaw = this.splitAnim * 0.62;
-        const gentleTilt = this.splitAnim * 0.08;
+      } else if (this.activeCutAxis === 'z') {
+        // 矢状面生物解剖（三文鱼）：halfA 稳居正中展示完整内部切面，halfB（前侧银鳞盖）优雅抬起后倾让出视野
+        this.halfA.position.set(0, -extractAnim * 0.06, -splitAnim * 0.08);
+        this.halfA.rotation.set(0, 0, 0);
+        this.halfB.position.set(0, splitAnim * 0.96 + extractAnim * 0.16, -splitAnim * 0.34);
+        this.halfB.rotation.set(-splitAnim * 0.56, 0, 0);
 
-        this.halfA.position.set(-openX, 0, 0);
+        this.halfA.updateMatrixWorld(true);
+        this.halfB.updateMatrixWorld(true);
+
+        this.clipPlaneA.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 0, -1), this.halfA.position);
+        this.clipPlaneA.constant += 0.001;
+        this.clipPlaneB.setFromNormalAndCoplanarPoint(
+          new THREE.Vector3(0, 0, 1).applyQuaternion(this.halfB.quaternion).normalize(),
+          this.halfB.position
+        );
+        this.clipPlaneB.constant += 0.001;
+      } else {
+        // 垂直纵切：如翻开立体百科画册般朝向镜头，拆解态进一步向左右舒展给中央 3D 器官留出舞台
+        const sliceSpan = this.sliceData ? this.sliceData.tightWidthU : 1.6;
+        const baseOpenX = Math.min(0.86, 0.34 + sliceSpan * 0.24);
+        const openX = splitAnim * baseOpenX + extractAnim * 0.28;
+        const faceCameraYaw = splitAnim * 0.62 - extractAnim * 0.08;
+        const gentleTilt = splitAnim * 0.08;
+
+        this.halfA.position.set(-openX, 0, -extractAnim * 0.12);
         this.halfA.rotation.set(0, -faceCameraYaw, gentleTilt);
-        this.halfB.position.set(openX, 0, 0);
+        this.halfB.position.set(openX, 0, -extractAnim * 0.12);
         this.halfB.rotation.set(0, faceCameraYaw, -gentleTilt);
 
         this.halfA.updateMatrixWorld(true);
@@ -762,6 +1032,8 @@ export class RealScanScene {
         );
         this.clipPlaneB.constant += 0.001;
       }
+
+      this.organRig?.update(splitAnim, extractAnim, this.organElapsed, this.organPulse);
     }
 
     if (this.callbacks.onHotspotsUpdate && this.loaded) {
@@ -770,31 +1042,53 @@ export class RealScanScene {
       const outerId = this.config.partOrder[0];
       const fleshId = this.config.partOrder[1];
       const coreId = this.config.partOrder[2];
+      const extractAnim = Math.max(0, Math.min(1, (this.dissectAnim - 0.5) * 2));
 
       const list: GenericHotspot[] = Object.entries(this.anchors).map(([id, anchor]) => {
         let pt: THREE.Vector3;
         if (showingSplit) {
-          if (this.config.splitAxis === 'x') {
-            if (id === coreId && this.sliceCoreLocal) {
-              // 果核/中心标注精准锁定右半实体果核正中
+          if (this.activeCutAxis === 'x') {
+            if (id === coreId && this.organRig && extractAnim > 0.35) {
+              // 拆解态：核心标注直接锁定浮出在中央的 3D 生物核心器官
+              pt = new THREE.Vector3(0, (this.sliceCoreLocal?.y ?? 0) + 0.18, 0.62 * extractAnim).applyMatrix4(
+                this.root.matrixWorld
+              );
+            } else if (id === coreId && this.sliceCoreLocal) {
               pt = this.sliceCoreLocal.clone().applyMatrix4(this.halfB.matrixWorld);
             } else if (id === fleshId) {
-              // 果肉标注落在左半明亮剖面中上部
               const y = this.sliceCoreLocal ? this.sliceCoreLocal.y + 0.28 : anchor.y;
               const z = this.sliceCoreLocal ? this.sliceCoreLocal.z : 0;
               pt = new THREE.Vector3(-0.02, y, z).applyMatrix4(this.halfA.matrixWorld);
             } else if (id === outerId) {
-              // 外皮标注贴靠右半外侧表皮边缘，不遮挡果核
-              pt = new THREE.Vector3(Math.max(0.42, Math.abs(anchor.x) * 0.72), anchor.y + 0.12, anchor.z * 0.35).applyMatrix4(
-                this.halfB.matrixWorld
-              );
+              pt = new THREE.Vector3(
+                Math.max(0.42, Math.abs(anchor.x) * 0.72),
+                anchor.y + 0.12,
+                anchor.z * 0.35
+              ).applyMatrix4(this.halfB.matrixWorld);
             } else {
               pt = anchor.clone().applyMatrix4(this.root.matrixWorld);
             }
+          } else if (this.activeCutAxis === 'z') {
+            // 矢状面生物解剖（三文鱼）：头部鳃弓 / 腹中鱼鳔 / 背脊脊椎精准定位
+            if (id === outerId) {
+              pt = new THREE.Vector3(-this.scaledSize.x * 0.26, -0.02, 0.28 * extractAnim + 0.08).applyMatrix4(
+                this.root.matrixWorld
+              );
+            } else if (id === fleshId) {
+              pt = new THREE.Vector3(0.02, -0.04, 0.48 * extractAnim + 0.12).applyMatrix4(this.root.matrixWorld);
+            } else {
+              pt = new THREE.Vector3(this.scaledSize.x * 0.24, 0.22, 0.24 * extractAnim + 0.08).applyMatrix4(
+                this.root.matrixWorld
+              );
+            }
           } else {
-            // 水平横切（苹果 / 洋葱）：外皮跟上半盖，果肉与五角星果心贴下半切面
+            // 水平横切（苹果 / 砂糖橘 / 洋葱 / 大蒜 / 甜玉米 / 西红柿 / 南瓜）
             if (id === outerId) {
               pt = anchor.clone().applyMatrix4(this.halfA.matrixWorld);
+            } else if (id === coreId && this.organRig && extractAnim > 0.35) {
+              pt = new THREE.Vector3(0, 0.44 * extractAnim + 0.12, 0.16 * extractAnim).applyMatrix4(
+                this.root.matrixWorld
+              );
             } else if (id === coreId && this.sliceCoreLocal) {
               pt = this.sliceCoreLocal.clone().applyMatrix4(this.halfB.matrixWorld);
             } else if (id === fleshId) {
@@ -856,9 +1150,13 @@ export class RealScanScene {
       }
     });
     this.capMaterials.forEach(disposeMat);
-    this.materials = [];
+    this.wholeMaterials = [];
+    this.splitMaterials = [];
     this.capMaterials = [];
     this.stencilMeshes = [];
+    this.organRig = null;
+    this.sourcePivot = null;
+    this.wholeReference = null;
     this.runtime.scene.remove(this.root);
   }
 }

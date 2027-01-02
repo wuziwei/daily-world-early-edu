@@ -17,7 +17,8 @@ export const DAIRY_BAKERY_SCAN_PACK: readonly ScanItemBlueprint[] = [
       url: '/models/sim_chocolate_cake/sim_chocolate_cake.glb',
       targetSize: 2.26,
       defaultRotation: [0.12, -0.55, 0],
-      splitAxis: 'none',
+      splitAxis: 'x',
+      cutFace: 'chocolate_cake',
     },
     lookAndFeel: '三层松软可可海绵夹着丝滑甘纳许巧克力酱，顶面铺满亮晶晶的细腻巧克力波浪纹，香气浓郁诱人！',
     intros: {
@@ -114,7 +115,8 @@ export const DAIRY_BAKERY_SCAN_PACK: readonly ScanItemBlueprint[] = [
       url: '/models/sim_berry_tart/sim_berry_tart.glb',
       targetSize: 2.22,
       defaultRotation: [0.18, 0.35, 0],
-      splitAxis: 'none',
+      splitAxis: 'x',
+      cutFace: 'berry_tart',
     },
     lookAndFeel: '金黄香酥的小圆饼干挞壳里，堆得满满当当一座红宝石般的鲜树莓小山，颗颗饱满圆润、酸甜亮眼！',
     intros: {

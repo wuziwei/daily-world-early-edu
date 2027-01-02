@@ -309,9 +309,10 @@ export const BAKERY_TABLE_SCAN_PACK: readonly ScanItemBlueprint[] = [
     aliases: ['大蒜', '蒜头', '紫皮蒜', '白蒜', '蒜瓣', 'garlic'],
     model: {
       url: '/models/sim_garlic/sim_garlic.glb',
-      targetSize: 2.18,
+      targetSize: 2.02,
       defaultRotation: [0, 0.25, 0],
-      splitAxis: 'none',
+      splitAxis: 'y',
+      cutFace: 'garlic',
     },
     lookAndFeel: '裹着洁白泛淡紫纸感薄外衣、一瓣挨着一瓣抱成圆滚滚小绣球的大蒜头，拍碎立刻飘出浓郁蒜香！',
     intros: {
@@ -506,7 +507,8 @@ export const BAKERY_TABLE_SCAN_PACK: readonly ScanItemBlueprint[] = [
       url: '/models/sim_donut/sim_donut.glb',
       targetSize: 2.26,
       defaultRotation: [0.42, 0.25, 0],
-      splitAxis: 'none',
+      splitAxis: 'x',
+      cutFace: 'donut',
     },
     lookAndFeel: '金黄蓬松小圆环、浇满亮泽黑巧克力淋面并点缀五彩彩虹糖针的经典甜甜圈，造型可爱像迷你小泳圈！',
     intros: {
@@ -603,7 +605,8 @@ export const BAKERY_TABLE_SCAN_PACK: readonly ScanItemBlueprint[] = [
       url: '/models/sim_cupcake/sim_cupcake.glb',
       targetSize: 2.28,
       defaultRotation: [0, 0.2, 0],
-      splitAxis: 'none',
+      splitAxis: 'x',
+      cutFace: 'cupcake',
     },
     lookAndFeel: '穿着一圈褶皱小纸裙、顶着高高粉色旋风奶油霜与鲜红树莓果的精致纸杯蛋糕，是生日派对里人人爱的小主角！',
     intros: {
